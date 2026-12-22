@@ -1,0 +1,66 @@
+# gas/ を直して main に push すると、自動で Apps Script に反映し、ウェブアプリも新しい版にする
+# 必要な Secrets（Settings → Secrets and variables → Actions）
+#   CLASPRC_JSON  … パソコンで clasp login したときにできる .clasprc.json の中身
+#   SCRIPT_ID     … Apps Script の「プロジェクトの設定」にあるスクリプトID
+#   DEPLOYMENT_ID … 「デプロイを管理」にあるウェブアプリのデプロイID（入れなければ、コードの反映だけ）
+name: GASに反映
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'gas/**'
+      - '.github/workflows/deploy-gas.yml'
+  workflow_dispatch:   # Actions の画面から手動でも動かせる
+
+concurrency:
+  group: deploy-gas
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # 書きまちがいがあるコードはGASに送らない
+      - name: コードの文法チェック
+        run: |
+          cat gas/*.gs > /tmp/all.js
+          node --check /tmp/all.js
+
+      - name: clasp を入れる
+        run: npm install -g @google/clasp@2.4.2
+
+      - name: ログイン情報と設定を用意する
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          SCRIPT_ID: ${{ secrets.SCRIPT_ID }}
+        run: |
+          if [ -z "$CLASPRC_JSON" ] || [ -z "$SCRIPT_ID" ]; then
+            echo "::error::Secrets の CLASPRC_JSON と SCRIPT_ID を設定してください"
+            exit 1
+          fi
+          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
+          printf '{"scriptId":"%s","rootDir":"gas"}' "$SCRIPT_ID" > .clasp.json
+
+      - name: Apps Script に送る
+        run: clasp push -f
+
+      - name: ウェブアプリを新しい版にする（URLはそのまま）
+        env:
+          DEPLOYMENT_ID: ${{ secrets.DEPLOYMENT_ID }}
+        run: |
+          if [ -n "$DEPLOYMENT_ID" ]; then
+            clasp deploy -i "$DEPLOYMENT_ID" -d "GitHub ${GITHUB_SHA::7}"
+          else
+            echo "DEPLOYMENT_ID がないので、ウェブアプリの更新はとばします（コードの反映は済み）"
+          fi
+
+      - name: ログイン情報を消す
+        if: always()
+        run: rm -f ~/.clasprc.json .clasp.json
