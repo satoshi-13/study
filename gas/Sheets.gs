@@ -1,0 +1,119 @@
+/** シート・日付・理解度の共通処理 */
+
+function ss_() { return SpreadsheetApp.getActive(); }
+function sheet_(name) { return ss_().getSheetByName(name); }
+
+function ensureSheet_(ss, name, headers) {
+  let sh = ss.getSheetByName(name);
+  if (!sh) sh = ss.insertSheet(name);
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold').setBackground('#e8f0fe');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+/** 見出しに列がなければ右端に足す。列番号（1始まり）を返す */
+function ensureCol_(sh, name) {
+  const lastCol = Math.max(sh.getLastColumn(), 1);
+  const h = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+  const i = h.indexOf(name);
+  if (i >= 0) return i + 1;
+  sh.getRange(1, lastCol + 1).setValue(name).setFontWeight('bold').setBackground('#e8f0fe');
+  return lastCol + 1;
+}
+
+function readRows_(sh) {
+  if (!sh || sh.getLastRow() < 2) return [];
+  const v = sh.getDataRange().getValues();
+  const h = v.shift();
+  return v.map(row => {
+    const o = {};
+    h.forEach((k, i) => { o[k] = row[i]; });
+    return o;
+  });
+}
+
+function ensureAllSheets_() {
+  const ss = ss_();
+  ensureSheet_(ss, CONFIG.SHEET_PROBLEMS, ['問題ID', 'プリントID', '番号', '教科', '単元ID', '単元名', '問題文', '正答', '答えの形式', '種類']);
+  ensureSheet_(ss, CONFIG.SHEET_LOG, ['日時', 'プリントID', '問題ID', '番号', '単元ID', '単元名', '読み取った答え', '正答',
+    '判定', '間違いの種類', '確信度', 'AIコメント', '画像', '反映済み']);
+  ensureSheet_(ss, CONFIG.SHEET_SUBMIT, ['日時', 'プリントID', '画像', '正解数', '問題数', '要確認', '状態']);
+  ensureSheet_(ss, S2.SHEET_UNITS, ['単元ID', '教科', '学年', '単元名', '前に必要な単元', '出やすさ', '順番', 'メモ']);
+  ensureSheet_(ss, S2.SHEET_MASTERY, MASTERY_HEADERS);
+  ensureSheet_(ss, S2.SHEET_EXPLAIN, ['日付', '単元ID', '単元名', '問題文', '説明の仕方', '解説']);
+  ensureSheet_(ss, S3.SHEET_TEXTBOOK, ['単元ID', '単元名', '作成日', 'ファイルID', '親の確認', '備考']);
+  ensureSheet_(ss, S4.SHEET_CARDS, ['カードID', '教科', '単元ID', '単元名', '問い', '答え', '段階', '次の復習日', '正解回数', '不正解回数', '作成日']);
+  // 以前の版から使っている場合に足りない列を足す
+  ensureCol_(sheet_(CONFIG.SHEET_PROBLEMS), '種類');
+  ensureCol_(sheet_(CONFIG.SHEET_LOG), '反映済み');
+  ensureCol_(sheet_(S2.SHEET_UNITS), '学年');
+}
+
+function getFolder_() {
+  const it = DriveApp.getFoldersByName(CONFIG.FOLDER_NAME);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(CONFIG.FOLDER_NAME);
+}
+
+/* ===== 単元・理解度 ===== */
+
+function loadUnits_() {
+  return readRows_(sheet_(S2.SHEET_UNITS)).filter(u => u['単元ID']);
+}
+
+/** 理解度を読む。単元一覧にあって理解度にない単元は「未習」で足す */
+function loadMastery_() {
+  const list = readRows_(sheet_(S2.SHEET_MASTERY));
+  const map = {};
+  list.forEach(u => { map[String(u['単元ID'])] = u; });
+  loadUnits_().forEach(u => {
+    const id = String(u['単元ID']);
+    if (map[id]) {
+      map[id]['学年'] = u['学年'];
+      map[id]['教科'] = u['教科'];
+      map[id]['単元名'] = u['単元名'];
+      return;
+    }
+    const row = {
+      単元ID: id, 教科: u['教科'], 学年: u['学年'], 単元名: u['単元名'], 状態: '未習', 段階: 0,
+      次の復習日: '', 最後に解いた日: '', 正解回数: 0, 不正解回数: 0, 連続不正解: 0,
+    };
+    list.push(row);
+    map[id] = row;
+  });
+  return { list: list, map: map };
+}
+
+function saveMastery_(m) {
+  const sh = sheet_(S2.SHEET_MASTERY);
+  sh.clearContents();
+  sh.getRange(1, 1, 1, MASTERY_HEADERS.length).setValues([MASTERY_HEADERS]).setFontWeight('bold').setBackground('#e8f0fe');
+  if (!m.list.length) return;
+  const rows = m.list.map(u => MASTERY_HEADERS.map(k => (u[k] === undefined || u[k] === null ? '' : u[k])));
+  sh.getRange(2, 1, rows.length, MASTERY_HEADERS.length).setValues(rows);
+}
+
+function printExists_(printId) {
+  return readRows_(sheet_(CONFIG.SHEET_PROBLEMS)).some(r => String(r['プリントID']) === printId);
+}
+
+/* ===== 日付（すべて 'yyyy-MM-dd' の文字列で扱う） ===== */
+
+function dstr_(d) {
+  if (!d) return '';
+  if (d instanceof Date) return Utilities.formatDate(d, 'Asia/Tokyo', 'yyyy-MM-dd');
+  return String(d).slice(0, 10);
+}
+
+function today_() { return dstr_(new Date()); }
+
+function addDays_(s, n) {
+  const p = s.split('-').map(Number);
+  return dstr_(new Date(p[0], p[1] - 1, p[2] + n, 12));
+}
+
+function daysBetween_(a, b) {
+  const t = s => { const p = s.split('-').map(Number); return Date.UTC(p[0], p[1] - 1, p[2]); };
+  return Math.round((t(b) - t(a)) / 864e5);
+}

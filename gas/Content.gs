@@ -1,0 +1,47 @@
+/**
+ * 1時間ごとに動く処理：教科書と一問一答カードを少しずつ作る
+ * （GASは1回6分までなので、毎朝のプリント作成とは分けて、時間内にできる分だけ進める）
+ *
+ *  1. 今日始めた新しい単元の教科書
+ *  2. 今日始めた新しい単元のカード
+ *  3. すでに定着している単元のカード（1日3単元まで）
+ */
+
+function contentRun() {
+  const started = Date.now();
+  const timeLeft = () => S4.TIME_BUDGET_MS - (Date.now() - started);
+  ensureAllSheets_();
+  const units = loadUnits_();
+  const info = id => {
+    const u = units.find(x => String(x['単元ID']) === id) || {};
+    return { unitId: id, unitName: u['単元名'], subject: u['教科'], grade: u['学年'], memo: u['メモ'] || '' };
+  };
+  const done = [];
+
+  const todayNew = todayNewUnitIds_();
+  for (let i = 0; i < todayNew.length; i++) {
+    if (timeLeft() < 150000) return done;
+    if (ensureTextbook_(info(todayNew[i]))) done.push('教科書:' + todayNew[i]);
+  }
+
+  let have = unitsWithCards_();
+  for (let i = 0; i < todayNew.length; i++) {
+    if (timeLeft() < 60000) return done;
+    if (!have[todayNew[i]]) { createCards_(info(todayNew[i])); done.push('カード:' + todayNew[i]); }
+  }
+
+  const props = PropertiesService.getScriptProperties();
+  const key = 'backfill_' + today_();
+  let count = Number(props.getProperty(key)) || 0;
+  have = unitsWithCards_();
+  const m = loadMastery_();
+  const targets = m.list.filter(u => ['定着中', '完全理解', '学習中'].indexOf(u['状態']) >= 0 && !have[String(u['単元ID'])]);
+  for (let i = 0; i < targets.length && count < S4.BACKFILL_PER_DAY; i++) {
+    if (timeLeft() < 60000) break;
+    createCards_(info(String(targets[i]['単元ID'])));
+    count++;
+    props.setProperty(key, String(count));
+    done.push('カード:' + targets[i]['単元ID']);
+  }
+  return done;
+}
