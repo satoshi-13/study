@@ -4,7 +4,7 @@
  * 構成：iPadの画面 = GitHub Pages（docs/）、GAS = API・データ・AI・自動処理
  * スクリプトプロパティ：
  *   ANTHROPIC_API_KEY … ClaudeのAPIキー（必須）
- *   APP_TOKEN         … iPadの画面と共有する合言葉（必須・長めの文字列）
+ *   APP_TOKEN         … 4桁の暗証番号（必須）。iPadなどで最初に1回だけ入れる
  */
 
 const CONFIG = {

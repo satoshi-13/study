@@ -51,10 +51,20 @@ function handle_(req) {
   }
 }
 
+/**
+ * 暗証番号のチェック。続けて10回まちがえたら1時間受け付けない（当てずっぽうで試されないように）
+ */
 function checkToken_(token) {
   const want = PropertiesService.getScriptProperties().getProperty('APP_TOKEN');
-  if (!want) throw new Error('GASのスクリプトプロパティに APP_TOKEN が設定されていません');
-  if (String(token || '') !== want) throw new Error('合言葉がちがいます');
+  if (!want) throw new Error('GASのスクリプトプロパティに APP_TOKEN（4桁の暗証番号）が設定されていません');
+  const cache = CacheService.getScriptCache();
+  const fails = Number(cache.get('pin_fails')) || 0;
+  if (fails >= 10) throw new Error('まちがいが多いので、1時間たってからもう一度ためしてね');
+  if (String(token || '') !== String(want).trim()) {
+    cache.put('pin_fails', String(fails + 1), 3600);
+    throw new Error('暗証番号がちがいます');
+  }
+  if (fails) cache.remove('pin_fails');
 }
 
 function json_(obj) {
