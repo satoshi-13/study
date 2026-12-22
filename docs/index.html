@@ -31,8 +31,8 @@
     <nav class="tabs">
       <button data-tab="home" class="tab on">🏠<span>きょう</span></button>
       <button data-tab="book" class="tab">📖<span>教科書</span></button>
+      <button data-tab="solve" class="tab">✏️<span>解く</span></button>
       <button data-tab="cards" class="tab">🃏<span>一問一答</span></button>
-      <button data-tab="submit" class="tab">📷<span>出す</span></button>
     </nav>
 
     <!-- きょう -->
@@ -58,30 +58,15 @@
       <div id="cardsBody"></div>
     </div>
 
-    <!-- 提出 -->
-    <div id="submitTab" class="tabBody hidden">
-      <h1>プリントを<span>出そう</span> ⚽</h1>
-      <div id="formArea">
-        <div class="card">
-          <div class="step">1. どのプリント？</div>
-          <select id="printSel"><option value="">よみこみ中…</option></select>
-        </div>
-        <div class="card">
-          <div class="step">2. 答案の写真をとる</div>
-          <button class="btn btn-photo" id="photoBtn">📷 しゃしんをとる</button>
-          <input type="file" id="fileIn" accept="image/*" capture="environment" class="hidden">
-          <div class="thumbs" id="thumbs"></div>
-          <div class="hint">プリント全体が入るように、まっすぐ上からとってね。2枚以上あるときは、もう一度ボタンをおしてね。</div>
-        </div>
-        <button class="btn btn-main" id="sendBtn" disabled>出す！</button>
-        <div id="submitErr" class="err hidden"></div>
-      </div>
-      <div id="sendingArea" class="card loading hidden">
-        <div class="ball">⚽</div><div>先生が丸つけ中…</div><div class="hint">30秒くらい待ってね</div>
-      </div>
-      <div id="resultArea" class="card hidden"></div>
+    <!-- 解く -->
+    <div id="solveTab" class="tabBody hidden">
+      <div id="solveBody"></div>
     </div>
 
+    <!-- 50マス計算（全画面） -->
+    <div id="masuView" class="hidden"></div>
+
+    <div id="toast" class="toast hidden"></div>
     <button class="gear" id="gearBtn" aria-label="設定">⚙︎</button>
   </section>
 </div>

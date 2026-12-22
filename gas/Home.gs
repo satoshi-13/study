@@ -2,29 +2,26 @@
 
 function getHome() {
   const today = today_();
-  const prefix = 'P-' + today.replace(/-/g, '');
-  const probs = readRows_(sheet_(CONFIG.SHEET_PROBLEMS)).filter(r => String(r['プリントID']).indexOf(prefix) === 0);
-  const ids = probs.map(r => String(r['プリントID'])).filter((x, i, a) => a.indexOf(x) === i).sort();
-  const printId = ids.length ? ids[ids.length - 1] : '';
-  const submitted = printId && readRows_(sheet_(CONFIG.SHEET_SUBMIT)).some(r => String(r['プリントID']) === printId);
-  const mine = probs.filter(r => String(r['プリントID']) === printId);
-
+  const sets = getSets();
+  const daily = sets.filter(x => !x.extra).pop() || null;
+  const extras = sets.filter(x => x.extra);
   const m = loadMastery_();
   const newUnits = todayNewUnitIds_().map(id => {
     const u = m.map[id] || {};
     return { unitId: id, unitName: String(u['単元名'] || id), subject: String(u['教科'] || ''), hasBook: !!findTextbookRow_(id) };
   });
-
-  const p = progress_();
+  const pts = getPoints();
+  const masu = getMasu();
   return {
     today: today,
     phase: today <= S2.PHASE1_END ? 1 : 2,
-    print: printId ? {
-      id: printId, count: mine.length, submitted: !!submitted,
-      kinds: ['解き直し', '復習', '演習', '新規'].map(k => ({ kind: k, n: mine.filter(r => r['種類'] === k).length })).filter(x => x.n),
-    } : null,
+    daily: daily,                                   // 今日のノルマ
+    extras: { count: extras.length, done: extras.filter(x => x.submitted).length, max: EXTRA.MAX_SETS_PER_DAY,
+      open: (extras.filter(x => !x.submitted)[0] || {}).id || '' },
     newUnits: newUnits,
     cardsDue: getDueCards().length,
-    progress: p,
+    masu: { op: masu.problem.op, r1: masu.r1, r2: masu.r2 },
+    points: { balance: pts.balance, today: pts.today, cost: pts.cost, rewardName: pts.rewardName, pending: pts.pending },
+    progress: progress_(),
   };
 }

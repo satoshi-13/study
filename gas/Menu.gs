@@ -4,12 +4,11 @@ function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('家庭学習')
     .addItem('① 初期設定（シート作成＋単元一覧）', 'setup')
-    .addItem('② 自動実行をオンにする（毎朝のプリント＋毎時の教材づくり）', 'installTriggers')
+    .addItem('② 自動実行をオンにする（毎朝のセット＋毎時の教材づくり）', 'installTriggers')
     .addSeparator()
-    .addItem('今日のプリントを今すぐ作る', 'menuRunNow')
+    .addItem('今日のセット（ノルマ）を今すぐ作る', 'menuRunNow')
     .addItem('教科書・カードづくりを今すぐ進める', 'menuContentNow')
     .addItem('教科書を作る・作り直す（単元IDを指定）', 'menuMakeTextbook')
-    .addItem('プリントを作り直す（プリントIDを指定）', 'menuCreatePrintDoc')
     .addToUi();
 }
 
@@ -29,7 +28,7 @@ function installTriggers() {
     .forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('dailyRun').timeBased().atHour(S2.RUN_HOUR).everyDays(1).inTimezone('Asia/Tokyo').create();
   ScriptApp.newTrigger('contentRun').timeBased().everyHours(1).create();
-  ss_().toast('毎朝' + S2.RUN_HOUR + '時ごろにプリント、1時間ごとに教科書・カードづくりが動きます');
+  ss_().toast('毎朝' + S2.RUN_HOUR + '時ごろに今日のセット、1時間ごとに教科書・カードづくりが動きます');
 }
 
 function menuRunNow() {
@@ -50,11 +49,4 @@ function menuMakeTextbook() {
   if (!u) { ui.alert('単元一覧に ' + id + ' がありません'); return; }
   const r = createTextbook_({ unitId: id, unitName: u['単元名'], subject: u['教科'], memo: u['メモ'] || '' });
   ui.alert('「' + u['単元名'] + '」の教科書を作りました。' + (r.dropped ? '\n検算が合わなかった例題を' + r.dropped + '問はずしています。' : ''));
-}
-
-function menuCreatePrintDoc() {
-  const ui = SpreadsheetApp.getUi();
-  const res = ui.prompt('プリントを作り直す', 'プリントIDを入力（例：P-20270105）', ui.ButtonSet.OK_CANCEL);
-  if (res.getSelectedButton() !== ui.Button.OK) return;
-  ui.alert('作成しました：\n' + createPrintDoc(res.getResponseText().trim()));
 }

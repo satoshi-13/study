@@ -36,18 +36,26 @@ function readRows_(sh) {
 
 function ensureAllSheets_() {
   const ss = ss_();
-  ensureSheet_(ss, CONFIG.SHEET_PROBLEMS, ['問題ID', 'プリントID', '番号', '教科', '単元ID', '単元名', '問題文', '正答', '答えの形式', '種類']);
+  ensureSheet_(ss, CONFIG.SHEET_PROBLEMS, ['問題ID', 'プリントID', '番号', '教科', '単元ID', '単元名', '問題文', '正答', '答えの形式', '種類', '選択肢', '解説']);
   ensureSheet_(ss, CONFIG.SHEET_LOG, ['日時', 'プリントID', '問題ID', '番号', '単元ID', '単元名', '読み取った答え', '正答',
-    '判定', '間違いの種類', '確信度', 'AIコメント', '画像', '反映済み']);
+    '判定', '間違いの種類', '確信度', 'AIコメント', '画像', '反映済み', 'ポイント']);
   ensureSheet_(ss, CONFIG.SHEET_SUBMIT, ['日時', 'プリントID', '画像', '正解数', '問題数', '要確認', '状態']);
   ensureSheet_(ss, S2.SHEET_UNITS, ['単元ID', '教科', '学年', '単元名', '前に必要な単元', '出やすさ', '順番', 'メモ']);
   ensureSheet_(ss, S2.SHEET_MASTERY, MASTERY_HEADERS);
-  ensureSheet_(ss, S2.SHEET_EXPLAIN, ['日付', '単元ID', '単元名', '問題文', '説明の仕方', '解説']);
+  ensureSheet_(ss, S2.SHEET_EXPLAIN, ['日付', '単元ID', '単元名', '問題文', '説明の仕方', '解説', '問題ID']);
   ensureSheet_(ss, S3.SHEET_TEXTBOOK, ['単元ID', '単元名', '作成日', 'ファイルID', '親の確認', '備考']);
   ensureSheet_(ss, S4.SHEET_CARDS, ['カードID', '教科', '単元ID', '単元名', '問い', '答え', '段階', '次の復習日', '正解回数', '不正解回数', '作成日']);
+  ensureSheet_(ss, POINTS.SHEET, ['日時', '種類', 'ポイント', '内容', '状態']);
+  ensureSheet_(ss, MASU.SHEET, ['日付', '回', '種類', 'タイム（秒）', '正解数', 'ミス', '記録日時']);
   // 以前の版から使っている場合に足りない列を足す
-  ensureCol_(sheet_(CONFIG.SHEET_PROBLEMS), '種類');
-  ensureCol_(sheet_(CONFIG.SHEET_LOG), '反映済み');
+  ['種類', '選択肢', '解説'].forEach(n => ensureCol_(sheet_(CONFIG.SHEET_PROBLEMS), n));
+  const log = sheet_(CONFIG.SHEET_LOG);
+  ensureCol_(log, '反映済み');
+  const hadPoints = log.getRange(1, 1, 1, log.getLastColumn()).getValues()[0].indexOf('ポイント') >= 0;
+  const pc = ensureCol_(log, 'ポイント');
+  // ポイントの仕組みより前の答えには、あとからポイントを付けない
+  if (!hadPoints && log.getLastRow() > 1) log.getRange(2, pc, log.getLastRow() - 1, 1).setValue('-');
+  ensureCol_(sheet_(S2.SHEET_EXPLAIN), '問題ID');
   ensureCol_(sheet_(S2.SHEET_UNITS), '学年');
 }
 
@@ -116,4 +124,18 @@ function addDays_(s, n) {
 function daysBetween_(a, b) {
   const t = s => { const p = s.split('-').map(Number); return Date.UTC(p[0], p[1] - 1, p[2]); };
   return Math.round((t(b) - t(a)) / 864e5);
+}
+
+/** 見出し名で列を指定して1行追加する（列の並びが版によって違っても大丈夫なように） */
+function appendByHeader_(sh, obj) {
+  const h = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  sh.appendRow(h.map(k => (k in obj ? obj[k] : '')));
+}
+
+/** 見出し名で列を指定して複数行追加する */
+function appendRowsByHeader_(sh, objs) {
+  if (!objs.length) return;
+  const h = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  const rows = objs.map(o => h.map(k => (k in o ? o[k] : '')));
+  sh.getRange(sh.getLastRow() + 1, 1, rows.length, h.length).setValues(rows);
 }

@@ -1,5 +1,5 @@
 /**
- * 毎朝の処理：答案を理解度に反映 → 今日の単元を選ぶ → 問題を作って検算 → プリントを作って送る
+ * 毎朝の処理：答えを理解度に反映 → 今日の単元を選ぶ → 問題を作って検算 → 今日のセット（ノルマ）をアプリに用意
  *
  * 1〜6月（PHASE1_END まで）
  *   ・新しい単元：3〜5年の4教科の全単元を、飛ばさずに教科書から順に教える
@@ -16,6 +16,7 @@ function dailyRun(force) {
   ensureAllSheets_();
   const today = today_();
   const wrongItems = processLogs_();
+  catchUpPoints_();
 
   let printId = 'P-' + today.replace(/-/g, '');
   if (printExists_(printId)) {
@@ -31,23 +32,30 @@ function dailyRun(force) {
 
   // 並べ方：解き直し → 復習・演習 → 新しい単元（プリントの番号と同じ順）
   const items = [];
-  explains.forEach(e => items.push({ kind: '解き直し', subject: e.subject, unitId: e.unitId, unitName: e.unitName, text: e.text, answer: e.answer, format: e.format }));
+  explains.forEach(e => items.push({
+    kind: '解き直し', subject: e.subject, unitId: e.unitId, unitName: e.unitName, text: e.text, answer: e.answer,
+    format: e.format, choices: e.choices || [], explanation: e.explanation,
+  }));
   ['復習', '演習', '新規'].forEach(kind => {
-    generated.filter(g => g.kind === kind).forEach(g => g.problems.forEach(p => items.push({
-      kind: kind, subject: g.subject, unitId: g.unitId, unitName: g.unitName, text: p.text, answer: String(p.answer), format: p.format || '数値',
-    })));
+    generated.filter(g => g.kind === kind).forEach(g => g.problems.forEach(p => items.push(problemItem_(g, p, kind))));
   });
 
   if (!items.length) {
     const msg = '今日は出す問題がありませんでした（単元一覧と理解度を確認してください）';
-    MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '【家庭学習】今日のプリントはありません', msg);
+    MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '【家庭学習】今日のセットはありません', msg);
     return { message: msg };
   }
 
   writeProblems_(printId, items);
-  const pdf = buildDailyDoc_(printId, today, items, explains, generated.filter(g => g.kind === '新規'));
-  sendPrint_(printId, pdf, items, generated);
-  return { message: printId + ' を作成してメールで送りました（' + items.length + '問）' };
+  sendSummary_(printId, items, generated);
+  return { message: '今日のセット ' + printId + ' を用意しました（' + items.length + '問）' };
+}
+
+function problemItem_(g, p, kind) {
+  return {
+    kind: kind, subject: g.subject, unitId: g.unitId, unitName: g.unitName, text: p.text, answer: String(p.answer),
+    format: p.format || '数値', choices: p.format === '選択' ? p.choices.map(String) : [], explanation: '',
+  };
 }
 
 /* ========== 1. 解答ログ → 理解度 ========== */
@@ -78,8 +86,8 @@ function processLogs_() {
     const unitId = String(row[c('単元ID')]);
     if (judge === '×') {
       wrongItems.push({
-        unitId: unitId, unitName: row[c('単元名')], subject: p['教科'] || '',
-        text: p['問題文'] || '', answer: String(row[c('正答')]), format: p['答えの形式'] || '数値',
+        problemId: String(row[c('問題ID')]), unitId: unitId, unitName: row[c('単元名')], subject: p['教科'] || '',
+        text: p['問題文'] || '', answer: String(row[c('正答')]), format: p['答えの形式'] || '数値', choices: parseChoices_(p['選択肢']),
         childAnswer: row[c('読み取った答え')], errorType: row[c('間違いの種類')], comment: row[c('AIコメント')],
       });
     }
@@ -256,7 +264,7 @@ function generateProblems_(plan, started) {
 }
 
 function requestProblems_(plan) {
-  const levels = { 復習: '基本〜標準', 新規: '基本から少しずつ標準へ', 演習: '入試の標準〜やや難（土佐塾中の入試を意識）' };
+  const levels = { 追加: '基本〜標準（やる気のある日の追加練習。苦手な単元は基本を多めに）', 復習: '基本〜標準', 新規: '基本から少しずつ標準へ', 演習: '入試の標準〜やや難（土佐塾中の入試を意識）' };
   const spec = plan.map(u => ({
     unitId: u.unitId, 教科: u.subject, 学年: u.grade, 単元名: u.unitName, 種類: u.kind, 難しさ: levels[u.kind], 問題数: u.count,
     前回まちがえた問題: u.lastWrong || undefined, メモ: u.memo || undefined,
@@ -271,14 +279,20 @@ function requestProblems_(plan) {
     '- 図や写真がないと解けない問題は作らない',
     '- 国語の読解の単元は、200〜300字のオリジナルの文章を問題文の中に入れ、その文章についての問いにする',
     '- 国語の漢字の単元は、読み（ひらがなで答える）か書き（「□を漢字で書きなさい」）の問題にする',
+    '- 答え方（format）は4種類。子どもはアプリで問題を見て、「選択」はタップ、それ以外は紙に書いて写真で出す',
+    '  「数値」：計算して数で答える（算数の計算はこれ。途中の式を紙に書かせたいので）',
+    '  「語句」：漢字の書き取り、用語を書く問題',
+    '  「記述」：理由などを文で書く問題（国語の読解など）',
+    '  「選択」：4つの選択肢から選ぶ。知識の確認（理科・社会・国語の言葉・読解の内容）に使う',
+    '- 1つの単元の中で、選択と書く問題を混ぜる。算数は「数値」を中心に、理科・社会は「選択」を中心に',
+    '- 選択の choices は4つ。answer は choices の中の正しいものと一字一句同じにする。正解の位置はばらばらにする',
     '- 問題文に、答えの単位を書く（例：「何円ですか」）',
-    '- answer：数値の問題は数字だけ（単位なし、分数は 3/4）。語句・記述は模範解答',
-    '- format：「数値」「語句」「記述」のどれか',
-    '- 数値の問題には check に、答えを計算する式を書く。使ってよいのは数字と + - * / ( ) だけ（例: 120*0.3）',
+    '- answer：数値は数字だけ（単位なし、分数は 3/4）。語句・記述は模範解答',
+    '- 数値の問題（選択肢が数の場合も）には check に、答えを計算する式を書く。使ってよいのは数字と + - * / ( ) だけ（例: 120*0.3）',
     '- サッカーや小学生の身近な場面を、ときどき使う',
     '',
     '出力はJSONのみ:',
-    '{"units":[{"unitId":"","intro":"","problems":[{"text":"","answer":"","format":"数値","check":""}]}]}',
+    '{"units":[{"unitId":"","intro":"","problems":[{"text":"","answer":"","format":"数値","check":""},{"text":"","answer":"","format":"選択","choices":["","","",""]}]}]}',
   ].join('\n');
 
   const data = askJson_(prompt, 8000);
@@ -290,10 +304,25 @@ function requestProblems_(plan) {
   return out;
 }
 
-/** 数値の問題は、検算の式を計算して答えと一致するものだけ使う */
+/**
+ * 問題のチェック
+ * ・選択：選択肢が3つ以上あり、答えが選択肢の中にある。検算の式があれば数も合っている
+ * ・数値：検算の式を計算して答えと一致する
+ */
 function verifyProblem_(p) {
   if (!p || !p.text || p.answer === undefined || p.answer === null || p.answer === '') return false;
-  if ((p.format || '数値') !== '数値') return true;
+  const format = p.format || '数値';
+  if (format === '選択') {
+    const ch = Array.isArray(p.choices) ? p.choices.map(String) : [];
+    if (ch.length < 3 || ch.indexOf(String(p.answer)) < 0 || new Set(ch).size !== ch.length) return false;
+    return p.check ? checkExpr_(p.check, p.answer) : true;
+  }
+  if (format !== '数値') return true;
+  return checkExpr_(p.check, p.answer);
+}
+
+function checkExpr_(check, answer) {
+  const p = { check: check, answer: answer };
   const expr = String(p.check || '');
   if (!/^[0-9+\-*/().\s]+$/.test(expr)) return false;
   let v;
@@ -312,61 +341,68 @@ function numValue_(s) {
 /* ========== 4. 解説をつくる ========== */
 
 function makeExplanations_(wrongItems, today) {
-  const past = readRows_(sheet_(S2.SHEET_EXPLAIN));
-  const m = loadMastery_();
-  const spec = wrongItems.map((w, i) => ({
-    i: i, 教科: w.subject, 単元: w.unitName, 問題文: w.text, 正答: w.answer, 子どもの答え: w.childAnswer,
-    間違いの種類: w.errorType, 採点メモ: w.comment,
-    連続で間違えた回数: Number((m.map[w.unitId] || {})['連続不正解']) || 1,
-    これまでの説明の仕方: past.filter(p => String(p['単元ID']) === String(w.unitId)).map(p => p['説明の仕方']),
-  }));
-  const prompt = [
-    '小学5年生が間違えた問題の解説を書いてください。子どもが自分で読んで分かるように書きます。',
-    JSON.stringify(spec),
-    '',
-    'ルール:',
-    '- どこでつまずいたかを先に一言で伝え、正しい考え方を順番に書く。最後に答えを書く',
-    '- 200字程度。やさしい言葉で、5年生までに習う漢字だけを使う',
-    '- 「連続で間違えた回数」が2以上なら、「これまでの説明の仕方」と違う説明の仕方にする',
-    '- style は「順番に分けて」「身近な例で」「図をイメージして」「言葉の意味から」のどれか',
-    '- 責める言い方はしない',
-    '',
-    '出力はJSONのみ: {"items":[{"i":0,"style":"","text":""}]}',
-  ].join('\n');
-
-  const data = askJson_(prompt, 6000);
   const sh = sheet_(S2.SHEET_EXPLAIN);
-  const out = [];
-  (data.items || []).forEach(x => {
-    const w = wrongItems[Number(x.i)];
-    if (!w) return;
-    out.push(Object.assign({}, w, { style: x.style, explanation: x.text }));
-    sh.appendRow([today, w.unitId, w.unitName, w.text, x.style, x.text]);
-  });
-  return out;
+  const past = readRows_(sh);
+  const cached = {};
+  past.forEach(p => { if (p['問題ID']) cached[String(p['問題ID'])] = p; });
+  const need = wrongItems.filter(w => !cached[w.problemId]);
+  const fresh = {};
+
+  if (need.length) {
+    const m = loadMastery_();
+    const spec = need.map((w, i) => ({
+      i: i, 教科: w.subject, 単元: w.unitName, 問題文: w.text, 正答: w.answer, 子どもの答え: w.childAnswer,
+      間違いの種類: w.errorType, 採点メモ: w.comment,
+      連続で間違えた回数: Number((m.map[w.unitId] || {})['連続不正解']) || 1,
+      これまでの説明の仕方: past.filter(p => String(p['単元ID']) === String(w.unitId)).map(p => p['説明の仕方']),
+    }));
+    const prompt = [
+      '小学5年生が間違えた問題の解説を書いてください。子どもが自分で読んで分かるように書きます。',
+      JSON.stringify(spec),
+      '',
+      'ルール:',
+      '- どこでつまずいたかを先に一言で伝え、正しい考え方を順番に書く。最後に答えを書く',
+      '- 200字程度。やさしい言葉で、5年生までに習う漢字だけを使う',
+      '- 「連続で間違えた回数」が2以上なら、「これまでの説明の仕方」と違う説明の仕方にする',
+      '- style は「順番に分けて」「身近な例で」「図をイメージして」「言葉の意味から」のどれか',
+      '- 責める言い方はしない',
+      '',
+      '出力はJSONのみ: {"items":[{"i":0,"style":"","text":""}]}',
+    ].join('\n');
+    const data = askJson_(prompt, 6000);
+    (data.items || []).forEach(x => {
+      const w = need[Number(x.i)];
+      if (!w || !x.text) return;
+      fresh[w.problemId] = { style: x.style, text: x.text };
+      appendByHeader_(sh, { 日付: today, 単元ID: w.unitId, 単元名: w.unitName, 問題文: w.text, 説明の仕方: x.style, 解説: x.text, 問題ID: w.problemId });
+    });
+  }
+
+  return wrongItems.map(w => {
+    const c = cached[w.problemId];
+    const f = fresh[w.problemId];
+    if (c) return Object.assign({}, w, { style: c['説明の仕方'], explanation: String(c['解説']) });
+    if (f) return Object.assign({}, w, { style: f.style, explanation: f.text });
+    return null;
+  }).filter(Boolean);
 }
 
 /* ========== 5. 問題シートへの登録・送信 ========== */
 
 function writeProblems_(printId, items) {
-  const sh = sheet_(CONFIG.SHEET_PROBLEMS);
-  const kindCol = ensureCol_(sh, '種類');
-  const width = Math.max(kindCol, 10);
-  const rows = items.map((it, i) => {
-    const r = [printId + '-' + (i + 1), printId, i + 1, it.subject, it.unitId, it.unitName, it.text, it.answer, it.format];
-    while (r.length < width) r.push('');
-    r[kindCol - 1] = it.kind;
-    return r;
-  });
-  sh.getRange(sh.getLastRow() + 1, 1, rows.length, width).setValues(rows);
+  appendRowsByHeader_(sheet_(CONFIG.SHEET_PROBLEMS), items.map((it, i) => ({
+    問題ID: printId + '-' + (i + 1), プリントID: printId, 番号: i + 1, 教科: it.subject, 単元ID: it.unitId, 単元名: it.unitName,
+    問題文: it.text, 正答: it.answer, 答えの形式: it.format, 種類: it.kind,
+    選択肢: it.choices && it.choices.length ? JSON.stringify(it.choices) : '', 解説: it.explanation || '',
+  })));
 }
 
-function sendPrint_(printId, pdf, items, generated) {
+function sendSummary_(printId, items, generated) {
   const p = progress_();
   const pending = readRows_(sheet_(CONFIG.SHEET_LOG)).filter(r => r['判定'] === '要確認' && !r['反映済み']).length;
   const kinds = ['解き直し', '復習', '演習', '新規'];
   const lines = [
-    '今日のプリント ' + printId + '（' + items.length + '問）を送ります。',
+    '今日のセット ' + printId + '（' + items.length + '問）をアプリに用意しました。',
     '',
     '■ 今日の内容',
   ];
@@ -380,9 +416,10 @@ function sendPrint_(printId, pdf, items, generated) {
   if (pending) lines.push('', '■ 要確認が ' + pending + ' 問あります。解答ログの「判定」を ○ か × に直してください。');
   lines.push('', ss_().getUrl());
 
-  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '【家庭学習】今日のプリント ' + printId, lines.join('\n'), { attachments: [pdf] });
-  const printer = PropertiesService.getScriptProperties().getProperty('PRINTER_EMAIL');
-  if (printer) MailApp.sendEmail(printer, printId, ' ', { attachments: [pdf] });
+  const masu = masuLine_(addDays_(today_(), -1));
+  lines.splice(lines.length - 1, 0, '■ ポイント：' + pointBalance_() + '点', '');
+  if (masu) lines.splice(lines.length - 1, 0, '■ きのうの50マス計算：' + masu, '');
+  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '【家庭学習】今日のセット ' + printId, lines.join('\n'));
 }
 
 /** 3〜5年の進み具合 */

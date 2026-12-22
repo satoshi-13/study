@@ -5,7 +5,6 @@
  * スクリプトプロパティ：
  *   ANTHROPIC_API_KEY … ClaudeのAPIキー（必須）
  *   APP_TOKEN         … iPadの画面と共有する合言葉（必須・長めの文字列）
- *   PRINTER_EMAIL     … プリンターのメール印刷用アドレス（任意）
  */
 
 const CONFIG = {
@@ -48,6 +47,19 @@ const S2 = {
 const S3 = {
   SHEET_TEXTBOOK: '教科書',
   FOLDER_NAME: '家庭学習_教科書',
+};
+
+const POINTS = {
+  SHEET: 'ポイント',
+  PER_CORRECT: 5,            // 正解1問で5ポイント
+  REWARD_COST: 500,          // 500ポイントで交換
+  REWARD_NAME: '500円のプリペイドカード',
+};
+
+const EXTRA = {
+  MAX_SETS_PER_DAY: 10,      // 「もっと解く」は1日10セットまで（APIの使いすぎ防止）
+  UNITS: 3,                  // 1セット＝3単元×2問
+  PER_UNIT: 2,
 };
 
 const S4 = {
