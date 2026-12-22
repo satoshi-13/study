@@ -26,7 +26,7 @@ function createCards_(unit) {
     '',
     '出力はJSONのみ: {"cards":[{"q":"","a":""}]}',
   ].join('\n');
-  const data = askJson_(prompt, 3000);
+  const data = askJson_(prompt, 3000, CONFIG.MODELS.cards);
   const today = today_();
   const base = unit.unitId + '-C' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'MMddHHmm');
   const rows = (data.cards || []).filter(c => c.q && c.a).map((c, i) => [

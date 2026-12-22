@@ -8,7 +8,18 @@
  */
 
 const CONFIG = {
-  MODEL: 'claude-sonnet-5-5',
+  // 仕事ごとにモデルを使い分ける（精度が大事なものは Sonnet、量が多く単純なものは安い Haiku）
+  MODELS: {
+    grade: 'claude-sonnet-5-5',     // 写真の採点（読み取りの正確さが大事）
+    textbook: 'claude-opus-5-5',    // 教科書（分かりやすさが大事なので上位モデル。1単元に1回だけ）
+    explain: 'claude-sonnet-5-5',   // 解説
+    problems: 'claude-sonnet-5-5',  // 毎朝のノルマと先取りの問題
+    extra: 'claude-haiku-5-5',      // もっと解く（何セットも作るので安いモデル）
+    cards: 'claude-haiku-5-5',      // 一問一答カード
+    chat: 'claude-sonnet-5-5',      // 教え返し・面接練習（会話）
+    judge: 'claude-sonnet-5-5',     // 作問チャレンジの判定・つまずき分析・過去問・作文の添削
+    light: 'claude-haiku-5-5',      // ほめポイント・作文の題
+  },
   SHEET_PROBLEMS: '問題',
   SHEET_LOG: '解答ログ',
   SHEET_SUBMIT: '提出',
@@ -56,6 +67,12 @@ const POINTS = {
   REWARD_NAME: '500円のプリペイドカード',
 };
 
+const ADVANCE = {
+  SHEET: '先取り',
+  MIN_RATE: 0.7,             // 今日のノルマの正答率がこれ以上なら「次の単元に進む」ボタンを出す
+  MAX_PER_DAY: 2,            // 先取りは1日2単元まで
+};
+
 const EXTRA = {
   MAX_SETS_PER_DAY: 10,      // 「もっと解く」は1日10セットまで（APIの使いすぎ防止）
   UNITS: 3,                  // 1セット＝3単元×2問
@@ -71,7 +88,36 @@ const S4 = {
   TIME_BUDGET_MS: 4.5 * 60 * 1000, // GASの6分制限の手前で止める
 };
 
+/** エージェント機能の設定 */
+const AGENT = {
+  // 手抜き見抜き
+  FAST_SEC: 3,               // 選択問題をこれより速く答えたら「はやすぎ」
+  SAME_POS: 4,               // 同じ位置の選択肢がこれだけ続いたら「同じ位置ばかり」
+  CHEAT_POINTS: 2,           // 手抜きのときの正解ポイント（ふつうは5）
+  CHEAT_DAYS: 7,             // 手抜きがあった単元は、この日数は選択問題を出さない
+  // 教え返し・作問
+  TEACH_BONUS: 20,
+  MAKER_BONUS: 10,
+  CHAT_TURNS: 3,             // 子どもの返事が何回までで判定するか
+  // 疲れの見張り
+  REST_MINUTES: 15,
+  // 模試・分析
+  MOCK_DAY: 1,               // 毎月この日に模試を作る
+  MOCK_PER_SUBJECT: 6,
+  MOCK_MINUTES: 60,
+  ROOT_WEEKDAY: 0,           // 日曜につまずき分析（0=日）
+  FOCUS_DAYS: 14,            // 模試・過去問で落とした単元を重点にする日数
+  // 合格予測（土佐塾中の合格点が分かったら直す）
+  TARGET_RATE: 0.7,
+  // ライバル
+  RIVAL_NAME: 'カイト',
+  RIVAL_EDGE: 1.08,          // ライバルの伸びは、この子の最近のペースより少しだけ上
+  RIVAL_WIN_BONUS: 20,
+  // 作文
+  WRITING_BONUS: 10,
+};
+
 const ERROR_TYPES = ['計算ミス', '知識不足', '考え方の問題', '問題文の読み違い', '未回答', '読み取り不可'];
 
 const MASTERY_HEADERS = ['単元ID', '教科', '学年', '単元名', '状態', '段階', '次の復習日', '最後に解いた日',
-  '正解回数', '不正解回数', '連続不正解'];
+  '正解回数', '不正解回数', '連続不正解', '教え返し'];

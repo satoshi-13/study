@@ -17,6 +17,9 @@ function dailyRun(force) {
   const today = today_();
   const wrongItems = processLogs_();
   catchUpPoints_();
+  computeIntervalMultipliers_();
+  weeklyRivalBonus_();
+  const mode = dayMode_(today);
 
   let printId = 'P-' + today.replace(/-/g, '');
   if (printExists_(printId)) {
@@ -26,9 +29,19 @@ function dailyRun(force) {
     printId = printId + '-' + n;
   }
 
+  if (mode === 'rest') {
+    MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '【家庭学習】きょうはサッカーの日なのでセットはお休み',
+      'サッカーの予定（試合・遠征）があるので、きょうのセットはお休みにしました。一問一答と50マス計算だけでもできます。\n\n' + praiseLine_() + '\n\n' + ss_().getUrl());
+    return { message: 'サッカーの日なのでお休みにしました' };
+  }
+
   const plan = pickUnits_(today);
+  // 新しい単元は、裏で先に作っておいた問題があればそれを使う（作り直さない）
+  const reused = takePreparedForDaily_(plan.filter(u => u.kind === '新規'));
+  const toGenerate = plan.filter(u => !reused[u.unitId]);
   const explains = wrongItems.length ? makeExplanations_(wrongItems.slice(-S2.MAX_EXPLAIN), today) : [];
-  const generated = plan.length ? generateProblems_(plan, started) : [];
+  const generated = (toGenerate.length ? generateProblems_(toGenerate, started) : [])
+    .concat(plan.filter(u => reused[u.unitId]).map(u => Object.assign({}, u, { problems: reused[u.unitId] })));
 
   // 並べ方：解き直し → 復習・演習 → 新しい単元（プリントの番号と同じ順）
   const items = [];
@@ -96,7 +109,7 @@ function processLogs_() {
     const date = dstr_(row[c('日時')]);
     const key = unitId + '|' + date;
     if (!groups[key]) groups[key] = { unitId: unitId, date: date, ok: true };
-    if (judge === '×') groups[key].ok = false;
+    if (judge === '×' || (c('手抜き') >= 0 && row[c('手抜き')])) groups[key].ok = false; // 手抜きは正解でも理解したとみなさない
   }
 
   const m = loadMastery_();
@@ -115,8 +128,11 @@ function updateUnit_(u, ok, date) {
   const wasMastered = u['状態'] === '完全理解';
   const stage = u['状態'] === '未習' ? 0 : Number(u['段階']) || 0;
   if (ok) {
-    u['段階'] = stage + 1;
-    u['次の復習日'] = addDays_(date, S2.INTERVALS[Math.min(stage + 1, S2.INTERVALS.length - 1)]);
+    let next = stage + 1;
+    // 完全理解にするには「教え返し」に合格していること（まぐれで先に進まないように）
+    if (next >= S2.MASTER_STAGE && u['教え返し'] !== '合格') { next = S2.MASTER_STAGE - 1; u['教え返し'] = '待ち'; }
+    u['段階'] = next;
+    u['次の復習日'] = addDays_(date, intervalFor_(u, next));
     u['正解回数'] = (Number(u['正解回数']) || 0) + 1;
     u['連続不正解'] = 0;
   } else {
@@ -149,6 +165,14 @@ function pickUnits_(today) {
     }, extra || {}));
   };
 
+  // つまずきの根っこの特訓（つまずき分析で見つかった単元）
+  activeRoot_().forEach(r => {
+    const u = unitById[r.unitId];
+    if (!u || used[r.unitId]) return;
+    if (st(r.unitId) === '未習') add(u, '新規', S2.NEW_PER_UNIT);
+    else add(u, '特訓', 2, { lastWrong: lastWrongProblem_(r.unitId) });
+  });
+
   // 復習（遅れ日数・間違えた回数・出やすさで優先）
   m.list
     .filter(x => x['状態'] !== '未習' && x['次の復習日'] && dstr_(x['次の復習日']) <= today && unitById[x['単元ID']])
@@ -161,15 +185,20 @@ function pickUnits_(today) {
     .slice(0, S2.REVIEW_MAX_UNITS)
     .forEach(o => add(unitById[o.x['単元ID']], '復習', S2.REVIEW_PER_UNIT, { lastWrong: lastWrongProblem_(o.x['単元ID']) }));
 
+  // 模試・過去問で落とした単元を重点に（復習日が来ていなくても入れる）
+  focusUnits_().filter(id => unitById[id] && !used[id] && st(id) !== '未習').slice(0, 2)
+    .forEach(id => add(unitById[id], '復習', S2.REVIEW_PER_UNIT, { lastWrong: lastWrongProblem_(id) }));
+
   // 新しい単元
   const learning = m.list.filter(x => x['状態'] === '学習中').length;
   const room = Math.max(0, S2.MAX_LEARNING_UNITS - learning);
   // 前に必要な単元が「学習中」以上なら始めてよい（定着を待つと6月に間に合わないため）
   const prereqOk = u => String(u['前に必要な単元'] || '').split(/[,、\s]+/).filter(Boolean)
     .every(id => !unitById[id] || st(id) !== '未習');
+  const startedAdv = recentlyAdvancedUnits_();
   const isLearnable = u => {
     const id = String(u['単元ID']);
-    if (used[id] || st(id) !== '未習' || !prereqOk(u)) return false;
+    if (used[id] || startedAdv[id] || st(id) !== '未習' || !prereqOk(u)) return false;
     return grade(u) <= 5 || !phase1; // 6年は7月から
   };
 
@@ -187,6 +216,9 @@ function pickUnits_(today) {
       daysLeft = Math.max(1, daysBetween_(today, S2.PHASE2_END) + 1);
     }
     newCount = Math.min(room, S2.NEW_MAX_PER_DAY, pool.length, Math.max(1, Math.ceil(remaining / daysLeft)));
+    // 期限に遅れそうなら、サッカーのない週末は1単元多く進める
+    const dow = new Date(today + 'T12:00:00').getDay();
+    if ((dow === 0 || dow === 6) && paceInfo_().behind) newCount = Math.min(room, S2.NEW_MAX_PER_DAY, pool.length, newCount + 1);
     const scope = units.filter(u => phase1 || units.some(x => grade(x) <= 5 && isLearnable(x)) ? grade(u) <= 5 : grade(u) >= 6);
     balancedPick_(pool, newCount, scope, st).forEach(u => add(u, '新規', S2.NEW_PER_UNIT));
   }
@@ -196,6 +228,13 @@ function pickUnits_(today) {
     const pool = units.filter(u => !used[String(u['単元ID'])] && ['定着中', '完全理解'].indexOf(st(String(u['単元ID']))) >= 0);
     shuffle_(pool).slice(0, S2.DRILL_UNITS).forEach(u => add(u, '演習', S2.DRILL_PER_UNIT));
   }
+
+  // 手抜きがあった単元は、選択問題を使わず書く問題だけにする
+  const cheat = cheatUnits_();
+  plan.forEach(p => { p.noChoice = !!cheat[p.unitId]; });
+
+  // 練習で遅い日・遠征の次の日は軽めに（復習2単元だけ）
+  if (dayMode_(today) === 'light') return plan.filter(p => p.kind === '復習' || p.kind === '特訓').slice(0, 2);
   return plan;
 }
 
@@ -242,19 +281,19 @@ function lastWrongProblem_(unitId) {
 
 /* ========== 3. 問題をつくる（検算つき） ========== */
 
-function generateProblems_(plan, started) {
+function generateProblems_(plan, started, model) {
   const result = {};
   const chunks = [];
   for (let i = 0; i < plan.length; i += S2.UNITS_PER_REQUEST) chunks.push(plan.slice(i, i + S2.UNITS_PER_REQUEST));
   chunks.forEach(ch => {
     if (Date.now() - started > S4.TIME_BUDGET_MS) return; // 時間切れなら残りはあきらめる
-    const r = requestProblems_(ch);
+    const r = requestProblems_(ch, model);
     Object.keys(r).forEach(k => { result[k] = r[k]; });
   });
   // 検算で数が足りなくなった単元だけ、時間があればもう一度
   const short = plan.filter(u => (result[u.unitId] || []).length < u.count);
   if (short.length && Date.now() - started < S4.TIME_BUDGET_MS - 60000) {
-    const again = requestProblems_(short.slice(0, S2.UNITS_PER_REQUEST));
+    const again = requestProblems_(short.slice(0, S2.UNITS_PER_REQUEST), model);
     short.forEach(u => { result[u.unitId] = (result[u.unitId] || []).concat(again[u.unitId] || []); });
   }
   return plan.map(u => Object.assign({}, u, {
@@ -263,12 +302,14 @@ function generateProblems_(plan, started) {
   })).filter(u => u.problems.length);
 }
 
-function requestProblems_(plan) {
-  const levels = { 追加: '基本〜標準（やる気のある日の追加練習。苦手な単元は基本を多めに）', 復習: '基本〜標準', 新規: '基本から少しずつ標準へ', 演習: '入試の標準〜やや難（土佐塾中の入試を意識）' };
+function requestProblems_(plan, model) {
+  const levels = { 特訓: '基本（つまずきの根っこを固める。小さなステップで、少しずつ）', 模試: '入試の標準レベル（土佐塾中の入試を意識）', 追加: '基本〜標準（やる気のある日の追加練習。苦手な単元は基本を多めに）', 復習: '基本〜標準', 新規: '基本から少しずつ標準へ', 演習: '入試の標準〜やや難（土佐塾中の入試を意識）' };
   const spec = plan.map(u => ({
     unitId: u.unitId, 教科: u.subject, 学年: u.grade, 単元名: u.unitName, 種類: u.kind, 難しさ: levels[u.kind], 問題数: u.count,
     前回まちがえた問題: u.lastWrong || undefined, メモ: u.memo || undefined,
+    注意: u.noChoice ? '最近あてずっぽうの答えがあったので、選択問題は使わず、すべて書く問題（数値・語句・記述）にする' : undefined,
   }));
+  const myData = plan.some(u => u.subject === '算数') ? myDataLines_() : '';
   const prompt = [
     'あなたは中学受験（高知県・土佐塾中学校）を目指す小学5年生の家庭教師です。次の単元ごとに、指定の数の問題を作ってください。',
     JSON.stringify(spec),
@@ -290,12 +331,13 @@ function requestProblems_(plan) {
     '- answer：数値は数字だけ（単位なし、分数は 3/4）。語句・記述は模範解答',
     '- 数値の問題（選択肢が数の場合も）には check に、答えを計算する式を書く。使ってよいのは数字と + - * / ( ) だけ（例: 120*0.3）',
     '- サッカーや小学生の身近な場面を、ときどき使う',
+    myData ? '- 算数の単元では、使えそうなら1問だけ、子ども自身の記録を使った問題にする（記録：' + myData + '）' : '',
     '',
     '出力はJSONのみ:',
     '{"units":[{"unitId":"","intro":"","problems":[{"text":"","answer":"","format":"数値","check":""},{"text":"","answer":"","format":"選択","choices":["","","",""]}]}]}',
   ].join('\n');
 
-  const data = askJson_(prompt, 8000);
+  const data = askJson_(prompt, 8000, model || CONFIG.MODELS.problems);
   const out = {};
   (data.units || []).forEach(u => {
     out[u.unitId] = (u.problems || []).filter(verifyProblem_);
@@ -369,7 +411,7 @@ function makeExplanations_(wrongItems, today) {
       '',
       '出力はJSONのみ: {"items":[{"i":0,"style":"","text":""}]}',
     ].join('\n');
-    const data = askJson_(prompt, 6000);
+    const data = askJson_(prompt, 6000, CONFIG.MODELS.explain);
     (data.items || []).forEach(x => {
       const w = need[Number(x.i)];
       if (!w || !x.text) return;
@@ -417,7 +459,13 @@ function sendSummary_(printId, items, generated) {
   lines.push('', ss_().getUrl());
 
   const masu = masuLine_(addDays_(today_(), -1));
-  lines.splice(lines.length - 1, 0, '■ ポイント：' + pointBalance_() + '点', '');
+  const pace = paceInfo_();
+  const rival = rivalStatus_();
+  lines.unshift('■ きょうほめてあげたいこと', praiseLine_(), '');
+  lines.splice(lines.length - 1, 0, '■ ポイント：' + pointBalance_() + '点（今週 ' + rival.kid + '点、ライバルの' + rival.name + 'は' + rival.rival + '点）', '');
+  if (pace.projected) lines.splice(lines.length - 1, 0, '■ このペースだと、終わるのは ' + pace.projected + ' ごろ' + (pace.behind ? '（期限に遅れそうなので、週末に1単元多く進めます）' : ''), '');
+  const pr = predict_();
+  lines.splice(lines.length - 1, 0, '■ いまの予想正答率：' + Math.round(pr.overall * 100) + '%（目安 ' + Math.round(AGENT.TARGET_RATE * 100) + '%）', '');
   if (masu) lines.splice(lines.length - 1, 0, '■ きのうの50マス計算：' + masu, '');
   MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '【家庭学習】今日のセット ' + printId, lines.join('\n'));
 }

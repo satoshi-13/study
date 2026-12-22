@@ -15,6 +15,8 @@ function extraSet() {
 }
 
 function makeExtraSet_() {
+  const rest = restLeftMinutes_();
+  if (rest) throw new Error('つかれてきたみたい。' + rest + '分休んでから、またやろう');
   const tag = today_().replace(/-/g, '');
   const made = getSets().filter(s => s.extra).length;
   if (made >= EXTRA.MAX_SETS_PER_DAY) throw new Error('きょうはもう ' + made + 'セットもやったよ！すごい！続きはあしたにしよう');
@@ -37,10 +39,10 @@ function makeExtraSet_() {
     return { kind: '追加', unitId: id, unitName: x.u['単元名'], subject: x.u['教科'], grade: Number(x.u['学年']) || 5, count: EXTRA.PER_UNIT, memo: info['メモ'] || '', lastWrong: lastWrongProblem_(id) };
   });
 
-  let result = requestProblems_(plan);
+  let result = requestProblems_(plan, CONFIG.MODELS.extra);
   const short = plan.filter(u => (result[u.unitId] || []).length < u.count);
   if (short.length) {
-    const again = requestProblems_(short);
+    const again = requestProblems_(short, CONFIG.MODELS.extra);
     short.forEach(u => { result[u.unitId] = (result[u.unitId] || []).concat(again[u.unitId] || []); });
   }
   const items = [];

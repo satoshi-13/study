@@ -3,7 +3,7 @@
 function getHome() {
   const today = today_();
   const sets = getSets();
-  const daily = sets.filter(x => !x.extra).pop() || null;
+  const daily = sets.filter(x => !x.extra && !x.advance).pop() || null;
   const extras = sets.filter(x => x.extra);
   const m = loadMastery_();
   const newUnits = todayNewUnitIds_().map(id => {
@@ -21,7 +21,13 @@ function getHome() {
     newUnits: newUnits,
     cardsDue: getDueCards().length,
     masu: { op: masu.problem.op, r1: masu.r1, r2: masu.r2 },
+    advance: advanceStatus_(),
+    teach: teachPending_(),
+    mock: mockStatus_(),
+    rest: restLeftMinutes_(),
+    dayMode: dayMode_(today),
+    rival: rivalStatus_(),
     points: { balance: pts.balance, today: pts.today, cost: pts.cost, rewardName: pts.rewardName, pending: pts.pending },
-    progress: progress_(),
+    progress: Object.assign(progress_(), { predict: Math.round(predict_().overall * 100), target: Math.round(AGENT.TARGET_RATE * 100), projected: paceInfo_().projected }),
   };
 }

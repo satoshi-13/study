@@ -11,14 +11,18 @@ const WRITE_FORMATS = ['数値', '語句', '記述'];
 function getSets() {
   const today = today_();
   const tag = today.replace(/-/g, '');
+  const adv = advancedToday_();
+  const advIds = adv.map(a => a.setId);
   const probs = readRows_(sheet_(CONFIG.SHEET_PROBLEMS))
-    .filter(r => { const id = String(r['プリントID']); return id.indexOf('P-' + tag) === 0 || id.indexOf('X-' + tag) === 0; });
+    .filter(r => { const id = String(r['プリントID']); return id.indexOf('P-' + tag) === 0 || id.indexOf('X-' + tag) === 0 || advIds.indexOf(id) >= 0; });
   const subs = readRows_(sheet_(CONFIG.SHEET_SUBMIT));
   const ids = probs.map(r => String(r['プリントID'])).filter((x, i, a) => a.indexOf(x) === i).sort();
   return ids.map(id => {
     const sub = subs.filter(s => String(s['プリントID']) === id).pop();
+    const a = adv.find(x => x.setId === id);
     return {
-      id: id, extra: id.indexOf('X-') === 0, count: probs.filter(r => String(r['プリントID']) === id).length,
+      id: id, extra: id.indexOf('X-') === 0, advance: !!a, unitName: a ? a.unitName : '',
+      count: probs.filter(r => String(r['プリントID']) === id).length,
       submitted: !!sub, correct: sub ? Number(sub['正解数']) : 0,
     };
   });
@@ -49,8 +53,9 @@ function parseChoices_(v) {
  * @param {string} printId
  * @param {string[]} images 紙の答案の写真（dataURL）。書く問題がなければ空でよい
  * @param {Object<string,string>} choices 選択問題の答え { 番号: 選んだ選択肢 }
+ * @param {Object<string,number>} timing 選択問題ごとにかかった秒数 { 番号: 秒 }（手抜き見抜き用）
  */
-function submitAnswer(printId, images, choices) {
+function submitAnswer(printId, images, choices, timing) {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
@@ -61,6 +66,7 @@ function submitAnswer(printId, images, choices) {
     }
     choices = choices || {};
     images = images || [];
+    timing = timing || {};
     const writeProbs = problems.filter(p => String(p['答えの形式']) !== '選択');
     if (writeProbs.length && !images.length) throw new Error('紙に書いた答えの写真をとってね');
 
@@ -88,12 +94,14 @@ function submitAnswer(printId, images, choices) {
       const r = byNo[no] || { answer: '', correct: false, errorType: '読み取り不可', confidence: 0, comment: '答案から見つかりませんでした' };
       return { p: p, r: r, judge: decide_(p, r) };
     });
+    detectCheating_(items, choices, timing);
 
     const logRows = items.map(x => ({
       日時: now, プリントID: printId, 問題ID: x.p['問題ID'], 番号: x.p['番号'], 単元ID: x.p['単元ID'], 単元名: x.p['単元名'],
       読み取った答え: x.r.answer || '', 正答: String(x.p['正答']), 判定: x.judge,
       間違いの種類: x.judge === '○' ? '' : (x.r.errorType || ''), 確信度: Number(x.r.confidence) || 0,
-      AIコメント: x.r.comment || '', 画像: urls.join('\n'), ポイント: x.judge === '○' ? POINTS.PER_CORRECT : '',
+      AIコメント: x.r.comment || '', 画像: urls.join('\n'),
+      ポイント: x.judge === '○' ? (x.cheat ? AGENT.CHEAT_POINTS : POINTS.PER_CORRECT) : '', 手抜き: x.cheat || '',
     }));
     appendRowsByHeader_(sheet_(CONFIG.SHEET_LOG), logRows);
 
@@ -104,19 +112,61 @@ function submitAnswer(printId, images, choices) {
       status = '要確認：用紙に書かれたID「' + ai.printIdOnSheet + '」';
     }
     appendByHeader_(sheet_(CONFIG.SHEET_SUBMIT), { 日時: now, プリントID: printId, 画像: urls.join('\n'), 正解数: correct, 問題数: items.length, 要確認: needCheck, 状態: status });
-    const earned = correct * POINTS.PER_CORRECT;
+    const earned = items.filter(x => x.judge === '○').reduce((s, x) => s + (x.cheat ? AGENT.CHEAT_POINTS : POINTS.PER_CORRECT), 0);
     if (earned) addPoints_(earned, printId + ' で ' + correct + '問正解');
+    const restMinutes = checkFatigue_(correct / items.length);
+    if (printId.indexOf('M-') === 0) analyzeMock_(printId, items);
 
     return {
       total: items.length, correct: correct, needCheck: needCheck, earned: earned, balance: pointBalance_(),
+      cheat: items.filter(x => x.cheat).length, restMinutes: restMinutes,
       items: items.map(x => ({
-        no: x.p['番号'], id: String(x.p['問題ID']), judge: x.judge,
+        no: x.p['番号'], id: String(x.p['問題ID']), judge: x.judge, cheat: x.cheat || '',
         answer: x.judge === '要確認' ? '' : String(x.p['正答']), yours: String(x.r.answer || ''),
       })),
     };
   } finally {
     lock.releaseLock();
   }
+}
+
+/**
+ * 手抜き見抜き
+ * ・選択問題を AGENT.FAST_SEC 秒より速く答えた → はやすぎ
+ * ・選択肢の同じ位置を AGENT.SAME_POS 回以上続けて選んだ → 同じ位置ばかり
+ * ・数値の問題で式が書かれていない → 式なし
+ */
+function detectCheating_(items, choices, timing) {
+  const seq = items.filter(x => String(x.p['答えの形式']) === '選択');
+  const flag = (x, why) => { x.cheat = x.cheat ? x.cheat + '・' + why : why; };
+  seq.forEach(x => {
+    const t = Number(timing[Number(x.p['番号'])]);
+    if (t > 0 && t < AGENT.FAST_SEC) flag(x, 'はやすぎ');
+  });
+  const pos = seq.map(x => parseChoices_(x.p['選択肢']).indexOf(String(choices[Number(x.p['番号'])] || '')));
+  for (let i = 0; i < pos.length;) {
+    let j = i;
+    while (j + 1 < pos.length && pos[j + 1] === pos[i] && pos[i] >= 0) j++;
+    if (j - i + 1 >= AGENT.SAME_POS) for (let k = i; k <= j; k++) flag(seq[k], '同じ位置ばかり');
+    i = j + 1;
+  }
+  items.forEach(x => {
+    if (String(x.p['答えの形式']) === '数値' && x.r && x.r.hasWork === false && x.judge !== '要確認') flag(x, '式なし');
+  });
+}
+
+/** 疲れの見張り：きょう2セット以上やって、正答率が半分より下なら休憩にする */
+function checkFatigue_(rate) {
+  const today = today_();
+  const n = readRows_(sheet_(CONFIG.SHEET_SUBMIT)).filter(s => dstr_(s['日時']) === today).length;
+  if (rate >= 0.5 || n < 2) return 0;
+  CacheService.getScriptCache().put('rest_until', String(Date.now() + AGENT.REST_MINUTES * 60000), AGENT.REST_MINUTES * 60);
+  return AGENT.REST_MINUTES;
+}
+
+function restLeftMinutes_() {
+  const until = Number(CacheService.getScriptCache().get('rest_until')) || 0;
+  return until > Date.now() ? Math.ceil((until - Date.now()) / 60000) : 0;
 }
 
 function decide_(p, r) {
@@ -175,13 +225,14 @@ function gradeWithClaude_(printId, problems, b64list) {
     '- confidence は、答えを正しく読み取れた確からしさを0〜1で',
     '- comment は親向けに、不正解の原因を1文で（正解なら空でよい）',
     '- 紙にセットIDが書かれていれば読み取る',
+    '- 「数値」の問題は、途中の式や考え方が書かれているかを hasWork（true/false）で答える',
     '',
     '出力はJSONのみ:',
-    '{"printIdOnSheet":"","results":[{"no":1,"answer":"36円","correct":true,"errorType":"","confidence":0.95,"comment":""}]}',
+    '{"printIdOnSheet":"","results":[{"no":1,"answer":"36円","correct":true,"errorType":"","confidence":0.95,"comment":"","hasWork":true}]}',
   ].join('\n');
   const content = b64list.map(b64 => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } }));
   content.push({ type: 'text', text: prompt });
-  return parseJson_(callClaude_(content, 4000));
+  return parseJson_(callClaude_(content, 4000, CONFIG.MODELS.grade));
 }
 
 function getProblems_(printId) {

@@ -2,6 +2,8 @@
  * 1時間ごとに動く処理：教科書と一問一答カードを少しずつ作る
  * （GASは1回6分までなので、毎朝のプリント作成とは分けて、時間内にできる分だけ進める）
  *
+ *  ・月1回の模試づくり、週1回のつまずき分析（毎朝の処理が重くならないよう、こちらで）
+ *  0. 「次の単元に進む」用に、次の単元の教科書と問題を先に作っておく（1つだけ）
  *  1. 今日始めた新しい単元の教科書
  *  2. 今日始めた新しい単元のカード
  *  3. すでに定着している単元のカード（1日3単元まで）
@@ -18,6 +20,24 @@ function contentRun() {
   };
   const done = [];
 
+  const props = PropertiesService.getScriptProperties();
+  const today = today_();
+  // 模試：毎月 MOCK_DAY 日以降に、その月の分がまだなければ作る
+  if (Number(today.slice(8)) >= AGENT.MOCK_DAY && timeLeft() > 240000) {
+    try { const id = createMock_(); if (id) done.push('模試:' + id); } catch (e) { console.error('模試: ' + e); }
+  }
+  // つまずき分析：決めた曜日に週1回
+  const rootKey = 'root_' + weekStart_(today);
+  if (new Date().getDay() === AGENT.ROOT_WEEKDAY && !props.getProperty(rootKey) && timeLeft() > 120000) {
+    props.setProperty(rootKey, '1');
+    try { const r = rootAnalysis_(); if (r) done.push('つまずき分析:' + r.unitName); } catch (e) { console.error('つまずき分析: ' + e); }
+  }
+
+  if (timeLeft() > 200000) {
+    const prepared = prepareNextUnit_();
+    if (prepared) done.push('先取りの準備:' + prepared);
+  }
+
   const todayNew = todayNewUnitIds_();
   for (let i = 0; i < todayNew.length; i++) {
     if (timeLeft() < 150000) return done;
@@ -30,7 +50,6 @@ function contentRun() {
     if (!have[todayNew[i]]) { createCards_(info(todayNew[i])); done.push('カード:' + todayNew[i]); }
   }
 
-  const props = PropertiesService.getScriptProperties();
   const key = 'backfill_' + today_();
   let count = Number(props.getProperty(key)) || 0;
   have = unitsWithCards_();

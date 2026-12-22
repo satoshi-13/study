@@ -73,7 +73,7 @@ function requestTextbook_(unit) {
     ' {"type":"point","text":""}',
     '],"summary":["","",""],"try":[{"problem":"","answer":"","unit":"","format":"数値","check":""}]}',
   ].join('\n');
-  return askJson_(prompt, 12000);
+  return askJson_(prompt, 12000, CONFIG.MODELS.textbook);
 }
 
 function verifyTextbook_(book) {
@@ -133,7 +133,8 @@ function todayNewUnitIds_() {
   const prefix = 'P-' + today_().replace(/-/g, '');
   const ids = readRows_(sheet_(CONFIG.SHEET_PROBLEMS))
     .filter(r => String(r['プリントID']).indexOf(prefix) === 0 && r['種類'] === '新規')
-    .map(r => String(r['単元ID']));
+    .map(r => String(r['単元ID']))
+    .concat(advancedToday_().map(a => a.unitId));
   return ids.filter((x, i) => ids.indexOf(x) === i);
 }
 

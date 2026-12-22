@@ -46,11 +46,19 @@ function ensureAllSheets_() {
   ensureSheet_(ss, S3.SHEET_TEXTBOOK, ['単元ID', '単元名', '作成日', 'ファイルID', '親の確認', '備考']);
   ensureSheet_(ss, S4.SHEET_CARDS, ['カードID', '教科', '単元ID', '単元名', '問い', '答え', '段階', '次の復習日', '正解回数', '不正解回数', '作成日']);
   ensureSheet_(ss, POINTS.SHEET, ['日時', '種類', 'ポイント', '内容', '状態']);
+  ensureSheet_(ss, ADVANCE.SHEET, ['単元ID', '単元名', '教科', 'セットID', '状態', '準備日', '開始日']);
+  ensureSheet_(ss, 'つまずき分析', ['日付', '根っこの単元ID', '単元名', '理由', '終了日']);
+  ensureSheet_(ss, 'サッカー予定', ['日付', '種類', 'メモ']);
+  ensureSheet_(ss, 'マイデータ', ['日付', '内容']);
+  ensureSheet_(ss, '過去問', ['日付', '教科', '年度', '得点', '満点', '落とした単元', 'コメント']);
+  ensureSheet_(ss, '作文', ['日付', '題', '点', 'よいところ', '直すところ', 'くせ', '本文']);
+  ensureSheet_(ss, 'チャレンジ記録', ['日時', '種類', '単元ID', '単元名', '結果', 'ポイント', 'メモ']);
   ensureSheet_(ss, MASU.SHEET, ['日付', '回', '種類', 'タイム（秒）', '正解数', 'ミス', '記録日時']);
   // 以前の版から使っている場合に足りない列を足す
   ['種類', '選択肢', '解説'].forEach(n => ensureCol_(sheet_(CONFIG.SHEET_PROBLEMS), n));
   const log = sheet_(CONFIG.SHEET_LOG);
   ensureCol_(log, '反映済み');
+  ensureCol_(log, '手抜き');
   const hadPoints = log.getRange(1, 1, 1, log.getLastColumn()).getValues()[0].indexOf('ポイント') >= 0;
   const pc = ensureCol_(log, 'ポイント');
   // ポイントの仕組みより前の答えには、あとからポイントを付けない
@@ -85,7 +93,7 @@ function loadMastery_() {
     }
     const row = {
       単元ID: id, 教科: u['教科'], 学年: u['学年'], 単元名: u['単元名'], 状態: '未習', 段階: 0,
-      次の復習日: '', 最後に解いた日: '', 正解回数: 0, 不正解回数: 0, 連続不正解: 0,
+      次の復習日: '', 最後に解いた日: '', 正解回数: 0, 不正解回数: 0, 連続不正解: 0, 教え返し: '',
     };
     list.push(row);
     map[id] = row;
