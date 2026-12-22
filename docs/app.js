@@ -61,6 +61,7 @@
 
   /* ===== 起動・設定 ===== */
   function start() {
+    readSetupLink();
     if (!store.url || !store.token) { showSetup(); return; }
     $('setupView').classList.add('hidden');
     $('appView').classList.remove('hidden');
@@ -95,8 +96,38 @@
     }
   };
 
-  $('gearBtn').onclick = () => {
-    if (confirm('URLと合言葉を入れ直しますか？')) { store.clear(); showSetup(); }
+  /*
+   * ほかの端末用のリンク：…/study/#setup=（URLと合言葉） を開くと、その端末の設定が終わる。
+   * #のあとはサーバーに送られない。読み取ったらアドレスバーから消す。
+   */
+  function readSetupLink() {
+    const m = location.hash.match(/^#setup=(.+)$/);
+    if (!m) return;
+    try {
+      const o = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1])))));
+      if (o.u && o.t) store.save(o.u, o.t);
+    } catch (e) { /* 読めないリンクは無視 */ }
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+
+  function makeSetupLink() {
+    const data = btoa(unescape(encodeURIComponent(JSON.stringify({ u: store.url, t: store.token }))));
+    return location.origin + location.pathname + '#setup=' + encodeURIComponent(data);
+  }
+
+  $('gearBtn').onclick = async () => {
+    const choice = prompt('番号を入れてね\n1：ほかの端末用のリンクをコピー\n2：URLと合言葉を入れ直す');
+    if (choice === '1') {
+      const link = makeSetupLink();
+      try {
+        await navigator.clipboard.writeText(link);
+        alert('リンクをコピーしました。ほかの端末でこのリンクを開くと、設定が終わります。\n合言葉が入っているので、家族以外には送らないでください。');
+      } catch (e) {
+        prompt('このリンクをコピーしてください（合言葉が入っているので家族以外には送らないでください）', link);
+      }
+    } else if (choice === '2') {
+      store.clear(); showSetup();
+    }
   };
 
   /* ===== タブ ===== */
