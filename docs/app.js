@@ -119,7 +119,8 @@
 
   function switchTab(t) {
     document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
-    ['home', 'book', 'solve', 'cards'].forEach(n => $(n + 'Tab').classList.toggle('hidden', n !== t));
+    ['home', 'book', 'solve', 'cards', 'challenge'].forEach(n => $(n + 'Tab').classList.toggle('hidden', n !== t));
+    if (t === 'challenge') loadChallenge();
     window.scrollTo(0, 0);
     if (t === 'home') loadHome();
     if (t === 'book' && !loaded.book) loadBooks();
@@ -150,6 +151,10 @@
     box.appendChild(el('div', 'hello', (d.getMonth() + 1) + '月' + d.getDate() + '日（' + '日月火水木金土'[d.getDay()] + '）'));
 
     box.appendChild(pointsCard(h.points));
+    box.appendChild(rivalMini(h.rival));
+    if (h.dayMode === 'rest') box.appendChild(el('div', 'banner soccer', '⚽ きょうはサッカーの日！ セットはお休み。50マスと一問一答だけでもOK'));
+    if (h.dayMode === 'light') box.appendChild(el('div', 'banner soccer', '⚽ きょうは練習の日なので、セットは軽めだよ'));
+    if (h.rest) box.appendChild(el('div', 'banner rest', '😪 つかれてきたみたい。あと' + h.rest + '分休んでから「もっと解く」をやろう'));
     box.appendChild(el('h1', '', 'きょうのメニュー'));
 
     const todo = (ico, ttl, sub, done, onClick, extraCls) => {
@@ -167,6 +172,9 @@
     const ms = h.masu;
     todo('⏱️', '50マス計算（1回目）', ms.r1 ? fmtSec(ms.r1.seconds) + '　' + ms.r1.correct + '/50' : 'まずはこれから！きょうは' + ms.op,
       !!ms.r1, () => openMasu(1), ms.r1 ? '' : 'masu-card');
+
+    h.teach.slice(0, 2).forEach(u => todo('📣', 'ソラに教えてあげよう', u.subject + '「' + u.unitName + '」 合格で完全理解＆ボーナス', false, () => openTeach(u)));
+    if (h.mock && !h.mock.submitted) todo('📝', '今月の模試（' + h.mock.minutes + '分）', '4教科まとめて。本番のつもりで！', false, () => { switchTab('solve'); openSet(h.mock.id); });
 
     h.newUnits.forEach(u => todo('📖', '教科書を読む', u.subject + '「' + u.unitName + '」' + (u.hasBook ? '' : '（じゅんび中）'), false,
       () => { switchTab('book'); if (u.hasBook) openBook(u.unitId); }));
@@ -189,6 +197,17 @@
         openMasu(2);
       }, (dailyDone && !ms.r2) ? 'masu-card' : '');
 
+    // 次の単元に進む（先取り）
+    const adv = h.advance;
+    if (adv.open) {
+      box.appendChild(btn('btn adv', '🚀 先取りした単元のセットへ', () => { switchTab('solve'); openSet(adv.open); }));
+    } else if (adv.available) {
+      box.appendChild(el('div', 'hint', 'よくできたね！ よゆうがあれば、次の単元に進んでみよう'));
+      box.appendChild(btn('btn adv', '🚀 次の単元に進んでみる（' + adv.subject + '「' + adv.unitName + '」）', startAdvance));
+    } else if (dailyDone) {
+      box.appendChild(el('div', 'hint', '🚀 ' + adv.reason));
+    }
+
     // もっと解く
     const allDone = dailyDone && ms.r2;
     const more = btn('btn more', h.extras.open ? '✏️ もっと解く（とちゅうのセットへ）' : '🔥 もっと解く（1問' + 5 + 'ポイント）', () => {
@@ -209,8 +228,20 @@
     [['#1f8a4c', '完全理解 ' + p.mastered], ['#7cc49a', '定着中 ' + (p.done - p.mastered)], ['#e8833a', '学習中 ' + p.learning], ['#eef1ef', 'これから ' + p.todo]]
       .forEach(x => { const s = el('span'); const i = el('i'); i.style.background = x[0]; s.appendChild(i); s.appendChild(document.createTextNode(x[1])); lg.appendChild(s); });
     pg.appendChild(lg);
-    if (h.phase === 1) { const e = p.phase1End.split('-'); pg.appendChild(el('div', 'days', Number(e[1]) + '月' + Number(e[2]) + '日まで あと' + p.daysLeft + '日')); }
+    if (h.phase === 1) { const e = p.phase1End.split('-'); pg.appendChild(el('div', 'days', Number(e[1]) + '月' + Number(e[2]) + '日まで あと' + p.daysLeft + '日' + (p.projected ? '（このペースだと ' + Number(p.projected.slice(5, 7)) + '月' + Number(p.projected.slice(8)) + '日ごろ終わる）' : ''))); }
+    pg.appendChild(el('div', 'days', '🎯 いまの予想正答率 ' + p.predict + '%（目安 ' + p.target + '%）'));
     box.appendChild(pg);
+  }
+
+  async function startAdvance() {
+    if (!confirm('次の単元「' + home.advance.unitName + '」に進む？ 教科書を読んでから問題をとくよ')) return;
+    try {
+      const r = await api('advance');
+      toast('🚀 GO!');
+      loaded.book = false;
+      if (r.hasBook) { switchTab('book'); openBook(r.unitId); }
+      else { switchTab('solve'); openSet(r.setId); }
+    } catch (e) { alert(e.message); loadHome(); }
   }
 
   function pointsCard(pt) {
@@ -604,9 +635,9 @@
       if (!sets.length) list.appendChild(el('div', 'card hint', 'きょうのセットはまだできていません。'));
       sets.forEach((s, i) => {
         const t = el('div', 'todo' + (s.submitted ? ' done' : ''));
-        t.appendChild(el('div', 'ico', s.extra ? '🔥' : '✏️'));
+        t.appendChild(el('div', 'ico', s.advance ? '🚀' : s.extra ? '🔥' : '✏️'));
         const m = el('div', 'main');
-        m.appendChild(el('div', 'ttl', s.extra ? 'もっと解く ' + s.id.split('-').pop() : 'きょうのセット（ノルマ）'));
+        m.appendChild(el('div', 'ttl', s.advance ? '先取り：' + s.unitName : s.extra ? 'もっと解く ' + s.id.split('-').pop() : 'きょうのセット（ノルマ）'));
         m.appendChild(el('div', 'sub', s.submitted ? s.count + '問中 ' + s.correct + '問 せいかい' : s.count + '問'));
         t.appendChild(m);
         t.appendChild(el('div', 'chk', s.submitted ? '✔' : '›'));
@@ -651,6 +682,10 @@
     solve.set = set;
     solve.picked = {};
     solve.photos = [];
+    solve.timing = {};
+    solve.lastAct = Date.now();
+    clearInterval(solve.timer);
+    solve.mockEnd = set.id.indexOf('M-') === 0 ? Date.now() + 60 * 60000 : 0;
     renderSet();
   }
 
@@ -659,10 +694,22 @@
     const box = $('solveBody');
     box.innerHTML = '';
     const head = el('div', 'setHead');
-    head.appendChild(el('h1', '', set.id.indexOf('X-') === 0 ? 'もっと解く 🔥' : 'きょうのセット'));
+    head.appendChild(el('h1', '', set.id.indexOf('X-') === 0 ? 'もっと解く 🔥' : set.id.indexOf('N-') === 0 ? '先取り 🚀' : 'きょうのセット'));
     head.appendChild(el('span', 'cnt2', set.problems.length + '問'));
     box.appendChild(head);
-    box.appendChild(btn('back', '◀ セットの一覧', () => { solve.set = null; showSetList(); }));
+    box.appendChild(btn('back', '◀ セットの一覧', () => { solve.set = null; clearInterval(solve.timer); showSetList(); }));
+    if (solve.mockEnd && !set.submitted) {
+      const tb = el('div', 'timerBar', '');
+      box.appendChild(tb);
+      const tick = () => {
+        const left = Math.max(0, solve.mockEnd - Date.now());
+        tb.textContent = '⏱ のこり ' + Math.floor(left / 60000) + '分' + String(Math.floor(left / 1000) % 60).padStart(2, '0') + '秒';
+        if (!left) { clearInterval(solve.timer); tb.textContent = '⏱ 時間です！ 写真をとって出そう'; }
+      };
+      tick();
+      clearInterval(solve.timer);
+      solve.timer = setInterval(tick, 1000);
+    }
 
     if (set.submitted) {
       box.appendChild(el('div', 'card', 'このセットはもう出してあるよ。'));
@@ -692,6 +739,9 @@
         const ch = el('div', 'choices');
         p.choices.forEach(c => {
           const b = btn('choice' + (solve.picked[p.no] === c ? ' sel' : ''), c, () => {
+            const now = Date.now();
+            if (solve.timing[p.no] === undefined) solve.timing[p.no] = Math.round((now - solve.lastAct) / 100) / 10; // 手抜き見抜き用
+            solve.lastAct = now;
             solve.picked[p.no] = c;
             ch.querySelectorAll('.choice').forEach(x => x.classList.toggle('sel', x === b));
             updateSubmit();
@@ -768,7 +818,8 @@
     box.innerHTML = '';
     box.appendChild(loadingEl('丸つけ中…', hasPhoto ? '30秒くらい待ってね' : ''));
     try {
-      const r = await api('submit', { printId: set.id, images: solve.photos, choices: solve.picked });
+      const r = await api('submit', { printId: set.id, images: solve.photos, choices: solve.picked, timing: solve.timing });
+      clearInterval(solve.timer);
       showResult(r);
     } catch (e) {
       renderSet();
@@ -787,6 +838,8 @@
     sc.appendChild(el('div', 'msg', rate === 1 ? 'パーフェクト！ナイスゴール！🎉' : rate >= 0.7 ? 'いいね！あと少しで全問せいかい！' : 'よくがんばった！まちがいは明日のチャンス！'));
     sc.appendChild(el('div', 'msg', '🪙 +' + r.earned + 'ポイント（いま ' + r.balance + 'ポイント）'));
     box.appendChild(sc);
+    if (r.cheat) box.appendChild(el('div', 'banner rest', '⚠️ あわてて答えた問題が' + r.cheat + '問あったよ。その問題のポイントは半分。次は書く問題で出すね。じっくり考えよう！'));
+    if (r.restMinutes) box.appendChild(el('div', 'banner rest', '😪 つかれてきたみたい。' + r.restMinutes + '分休もう。休んだほうが、あとでたくさん正解できるよ'));
     if (r.earned) toast('🪙 +' + r.earned);
 
     r.items.forEach(it => {
@@ -794,7 +847,9 @@
       const row = el('div', 'res');
       row.appendChild(el('div', 'j ' + (it.judge === '○' ? 'ok' : it.judge === '×' ? 'ng' : 'ck'), it.judge === '要確認' ? '？' : it.judge));
       const b = el('div', 'body');
-      b.appendChild(el('div', 't', '問' + it.no + '　' + (p.text || '').slice(0, 60) + ((p.text || '').length > 60 ? '…' : '')));
+      const tt = el('div', 't', '問' + it.no + '　' + (p.text || '').slice(0, 60) + ((p.text || '').length > 60 ? '…' : ''));
+      if (it.cheat) tt.appendChild(el('span', 'cheat', it.cheat));
+      b.appendChild(tt);
       if (it.judge === '×') {
         b.appendChild(el('div', 'a', 'あなた：' + (it.yours || '（なし）') + '　答え：' + it.answer));
         const eb = btn('small-btn', '解説を見る', async () => {
@@ -814,7 +869,7 @@
     });
 
     box.appendChild(el('div', 'hint', 'まちがえた問題は、あしたのセットで「ときなおし」が出るよ。'));
-    box.appendChild(btn('btn more', '🔥 もっと解く', makeExtra));
+    if (!r.restMinutes) box.appendChild(btn('btn more', '🔥 もっと解く', makeExtra));
     const back = btn('btn btn-main', 'きょうのメニューへ', () => { solve.set = null; switchTab('home'); });
     back.style.marginTop = '10px';
     box.appendChild(back);
@@ -903,6 +958,310 @@
       img.onerror = reject;
       img.src = url;
     });
+  }
+
+  /* ===== ライバル ===== */
+  function rivalMini(rv) {
+    const box = el('div', 'ch race');
+    const max = Math.max(rv.kid, rv.rival, 1);
+    const line = (name, n, color) => {
+      const lb = el('div', 'lbl');
+      lb.appendChild(el('span', '', name));
+      lb.appendChild(el('b', '', n + 'pt'));
+      box.appendChild(lb);
+      const tr = el('div', 'trk');
+      const f = el('div'); f.style.width = (n / max * 100) + '%'; f.style.background = color;
+      tr.appendChild(f);
+      box.appendChild(tr);
+    };
+    box.appendChild(el('div', 'sub', '🏁 今週のレース（月曜にけっか発表。勝てばボーナス）'));
+    line('きみ', rv.kid, '#1f8a4c');
+    line('ライバル ' + rv.name, rv.rival, '#3a7bd5');
+    box.appendChild(el('div', 'sub', rv.leader === 'kid' ? 'リードしてる！このままにげきろう 🔥' : 'あと ' + (rv.rival - rv.kid + 1) + 'ポイントで逆転！'));
+    return box;
+  }
+
+  /* ===== 写真をとる部品（何枚でも） ===== */
+  function photoPicker(label, arr) {
+    const wrap = el('div');
+    const b = btn('btn btn-photo', '📷 ' + label, () => fi.click());
+    b.style.fontSize = '18px';
+    const fi = el('input'); fi.type = 'file'; fi.accept = 'image/*'; fi.setAttribute('capture', 'environment'); fi.className = 'hidden';
+    const th = el('div', 'thumbs');
+    const draw = () => {
+      th.innerHTML = '';
+      arr.forEach((src, i) => {
+        const d = el('div', 'thumb');
+        const img = el('img'); img.src = src;
+        d.appendChild(img);
+        d.appendChild(btn('', '×', () => { arr.splice(i, 1); draw(); }));
+        th.appendChild(d);
+      });
+    };
+    fi.onchange = async e => {
+      const f = e.target.files[0];
+      e.target.value = '';
+      if (!f) return;
+      try { arr.push(await resize(f, 1600)); draw(); } catch (err) { alert('写真を読みこめませんでした'); }
+    };
+    wrap.appendChild(b); wrap.appendChild(fi); wrap.appendChild(th);
+    return wrap;
+  }
+
+  /* ===== チャレンジ ===== */
+  async function loadChallenge() {
+    const box = $('challengeBody');
+    box.innerHTML = '';
+    box.appendChild(loadingEl());
+    try {
+      renderChallenge(await api('challenge'));
+    } catch (e) {
+      box.innerHTML = '';
+      box.appendChild(errEl(e));
+    }
+  }
+
+  function card(title) {
+    const c = el('div', 'ch');
+    c.appendChild(el('h2', '', title));
+    $('challengeBody').appendChild(c);
+    return c;
+  }
+
+  function renderChallenge(d) {
+    const box = $('challengeBody');
+    box.innerHTML = '';
+
+    box.appendChild(rivalMini(d.rival));
+
+    // 合格予測
+    const pc = card('🎯 いまの予想');
+    pc.appendChild(el('div', 'big2', Math.round(d.predict.overall * 100) + '%'));
+    pc.appendChild(el('div', 'sub', '入試の目安 ' + Math.round(d.predict.target * 100) + '%（土佐塾中の合格点がわかったら直します）'));
+    const subs = el('div');
+    Object.keys(d.predict.bySubject).forEach(s => subs.appendChild(el('span', 'pill', s + ' ' + Math.round(d.predict.bySubject[s] * 100) + '%')));
+    pc.appendChild(subs);
+    if (d.predict.advice.length) pc.appendChild(el('div', 'sub', 'ここを固めると点が上がる：' + d.predict.advice.join('、')));
+    if (d.pace.projected) pc.appendChild(el('div', 'sub', 'いまのペースだと、範囲が終わるのは ' + d.pace.projected + ' ごろ' + (d.pace.behind ? '（期限より遅れそう！週末に少し多めに進むよ）' : '（期限に間に合いそう）')));
+    if (d.root) pc.appendChild(el('div', 'sub', '🔧 特訓中：「' + d.root.unitName + '」（' + d.root.until + 'まで）'));
+
+    // 教え返し
+    const tc = card('📣 ソラに教えてあげよう');
+    if (!d.teach.length) tc.appendChild(el('div', 'sub', 'いまはないよ。単元がもうすぐ完全理解になると、ここに出てくるよ。'));
+    d.teach.forEach(u => tc.appendChild(btn('btn btn-main', u.subject + '「' + u.unitName + '」を教える', () => openTeach(u))));
+    tc.querySelectorAll('.btn').forEach(b => { b.style.marginTop = '8px'; b.style.fontSize = '18px'; });
+
+    // 作問
+    const mc = card('✍️ 作問チャレンジ（合格で+10）');
+    if (!d.maker) mc.appendChild(el('div', 'sub', 'きょうの作問チャレンジはおわり。またあした！'));
+    else {
+      mc.appendChild(el('div', 'sub', d.maker.subject + '「' + d.maker.unitName + '」の問題を、自分で1問作ってみよう。答えも書いてね。'));
+      const ta = el('textarea'); ta.placeholder = '問題（例：サッカー部の…）';
+      const an = el('input'); an.placeholder = '答え';
+      const go = btn('btn btn-main', '判定してもらう', async () => {
+        go.disabled = true; go.textContent = '判定中…';
+        try {
+          const r = await api('makerSubmit', { unitId: d.maker.unitId, problem: ta.value, answer: an.value });
+          const fb = el('div', 'fb');
+          fb.appendChild(el('div', '', r.ok ? '🎉 合格！ +' + r.points + 'ポイント' : 'おしい！もう少し'));
+          if (!r.valid) fb.appendChild(el('div', '', '問題として足りないところがあるよ'));
+          if (r.valid && !r.answerMatches) fb.appendChild(el('div', '', '正しい答えは「' + r.correctAnswer + '」だよ'));
+          fb.appendChild(el('div', '', '👍 ' + r.good));
+          fb.appendChild(el('div', '', '💡 ' + r.fix));
+          go.replaceWith(fb);
+          if (r.ok) toast('🪙 +' + r.points);
+        } catch (e) { alert(e.message); go.disabled = false; go.textContent = '判定してもらう'; }
+      });
+      go.style.marginTop = '10px';
+      mc.appendChild(ta); mc.appendChild(an); mc.appendChild(go);
+    }
+
+    // 模試
+    const kc = card('📝 今月の模試');
+    if (!d.mock) kc.appendChild(el('div', 'sub', '毎月1日ごろにできるよ（始めた単元から4教科）。'));
+    else if (d.mock.submitted) kc.appendChild(el('div', 'sub', 'おわったよ：' + d.mock.total + '問中 ' + d.mock.correct + '問 せいかい。落とした単元は2週間、重点的に復習するよ。'));
+    else kc.appendChild(btn('btn btn-main', '模試をはじめる（' + d.mock.minutes + '分）', () => { switchTab('solve'); openSet(d.mock.id); }));
+
+    // 作文
+    const wc = card('🖊 今週の作文（+10）');
+    wc.appendChild(el('div', 'big2', '「' + d.writing.theme + '」'));
+    wc.appendChild(el('div', 'sub', '💡 ' + d.writing.tip + '　原稿用紙かノートに200字くらいで書いて、写真をとって出そう。'));
+    if (d.writing.done) wc.appendChild(el('div', 'sub', '✔ 今週の分は出したよ'));
+    else {
+      const photos = [];
+      wc.appendChild(photoPicker('作文の写真をとる', photos));
+      const go = btn('btn btn-main', '添削してもらう', async () => {
+        if (!photos.length) { alert('写真をとってね'); return; }
+        go.disabled = true; go.textContent = '添削中…（1分くらい）';
+        try {
+          const r = await api('writingSubmit', { images: photos });
+          const fb = el('div', 'fb');
+          fb.appendChild(el('div', 'big2', r.score + ' / 10点'));
+          r.good.forEach(t => fb.appendChild(el('div', '', '👍 ' + t)));
+          r.fix.forEach(t => fb.appendChild(el('div', '', '💡 ' + t)));
+          if (r.sample) fb.appendChild(el('div', '', '✏️ こう直すともっとよくなる：' + r.sample));
+          go.replaceWith(fb);
+          toast('🪙 +' + r.points);
+        } catch (e) { alert(e.message); go.disabled = false; go.textContent = '添削してもらう'; }
+      });
+      go.style.marginTop = '10px';
+      wc.appendChild(go);
+    }
+
+    // 面接
+    const ic = card('🎤 面接れんしゅう');
+    ic.appendChild(el('div', 'sub', '面接官が5つ質問するよ。キーボードのマイクで話して答えてもOK。最後にアドバイスがもらえるよ。'));
+    const ib = btn('btn btn-main', '面接をはじめる', openInterview);
+    ib.style.marginTop = '8px';
+    ic.appendChild(ib);
+
+    // 過去問
+    const xc = card('📚 過去問を出す（おうちの人と）');
+    xc.appendChild(el('div', 'sub', '時間を計って解いたら、答案と、問題集の解答・配点のページを写真にとって出そう。採点して、点を落とした単元を2週間重点的に復習するよ。'));
+    const subj = el('select');
+    ['算数', '国語', '理科', '社会'].forEach(x => { const o = el('option', '', x); o.value = x; subj.appendChild(o); });
+    const yr = el('input'); yr.placeholder = '年度（例：2026年度）';
+    const full = el('input'); full.type = 'number'; full.value = '100'; full.placeholder = '満点';
+    const row = el('div', 'row2'); row.appendChild(subj); row.appendChild(yr); row.appendChild(full);
+    xc.appendChild(row);
+    const ans = [], keys = [];
+    xc.appendChild(el('div', 'sub', '① 子どもの答案'));
+    xc.appendChild(photoPicker('答案の写真', ans));
+    xc.appendChild(el('div', 'sub', '② 解答・配点のページ'));
+    xc.appendChild(photoPicker('解答の写真', keys));
+    const xg = btn('btn btn-main', '採点してもらう', async () => {
+      if (!ans.length || !keys.length) { alert('答案と解答の写真を両方とってね'); return; }
+      xg.disabled = true; xg.textContent = '採点中…（1〜2分）';
+      try {
+        const r = await api('pastExam', { subject: subj.value, year: yr.value, full: Number(full.value) || 100, answers: ans, keys: keys });
+        const fb = el('div', 'fb');
+        fb.appendChild(el('div', 'big2', r.score + ' / ' + r.full + '点'));
+        if (r.units.length) fb.appendChild(el('div', '', '落とした単元：' + r.units.join('、')));
+        fb.appendChild(el('div', '', r.comment));
+        xg.replaceWith(fb);
+      } catch (e) { alert(e.message); xg.disabled = false; xg.textContent = '採点してもらう'; }
+    });
+    xg.style.marginTop = '10px';
+    xc.appendChild(xg);
+
+    // サッカー予定
+    const sc = card('⚽ サッカーの予定');
+    sc.appendChild(el('div', 'sub', '試合・遠征の日はセットがお休み、練習の日と遠征の次の日は軽めになるよ。'));
+    const dt = el('input'); dt.type = 'date';
+    const kd = el('select');
+    ['試合', '練習', '遠征', '大会'].forEach(x => { const o = el('option', '', x); o.value = x; kd.appendChild(o); });
+    const r2 = el('div', 'row2'); r2.appendChild(dt); r2.appendChild(kd);
+    sc.appendChild(r2);
+    const list = el('div', 'sub');
+    const drawSoccer = arr => { list.textContent = arr.length ? arr.map(x => x.date.slice(5).replace('-', '/') + ' ' + x.kind).join('　') : '予定はまだないよ'; };
+    drawSoccer(d.soccer);
+    const sb = btn('btn btn-main', '予定を入れる', async () => {
+      if (!dt.value) { alert('日付をえらんでね'); return; }
+      try { drawSoccer(await api('addSoccer', { date: dt.value, kind: kd.value })); toast('⚽ 入れたよ'); } catch (e) { alert(e.message); }
+    });
+    sb.style.marginTop = '8px';
+    sc.appendChild(sb); sc.appendChild(list);
+
+    // マイデータ
+    const dc = card('📊 試合や練習の記録');
+    dc.appendChild(el('div', 'sub', 'シュートの数や点数などを書いておくと、算数の問題に使われるよ。'));
+    const mt = el('textarea'); mt.placeholder = '例：きょうの試合でシュート8本、2点決めた。チームは3対1で勝った';
+    const ml = el('div', 'sub');
+    const drawMy = arr => { ml.textContent = arr.map(x => x.date.slice(5).replace('-', '/') + ' ' + x.text).join(' ／ '); };
+    drawMy(d.myData);
+    const mb = btn('btn btn-main', '記録する', async () => {
+      try { drawMy(await api('addMyData', { text: mt.value })); mt.value = ''; toast('📊 記録したよ'); } catch (e) { alert(e.message); }
+    });
+    mb.style.marginTop = '8px';
+    dc.appendChild(mt); dc.appendChild(mb); dc.appendChild(ml);
+  }
+
+  /* ===== 会話（教え返し・面接） ===== */
+  const chat = { id: '', who: '', turns: 0, max: 0 };
+
+  function openChatView(title) {
+    const v = $('chatView');
+    v.innerHTML = '';
+    v.classList.remove('hidden');
+    const bar = el('div', 'bar2');
+    bar.appendChild(el('div', 'ttl', title));
+    bar.appendChild(btn('close', '× とじる', () => { v.classList.add('hidden'); loaded.book = false; if (!$('homeTab').classList.contains('hidden')) loadHome(); else if (!$('challengeTab').classList.contains('hidden')) loadChallenge(); }));
+    v.appendChild(bar);
+    const log = el('div'); log.id = 'chatLog';
+    v.appendChild(log);
+    log.appendChild(loadingEl('じゅんび中…'));
+    return log;
+  }
+
+  function chatLine(who, text, mine) {
+    const log = $('chatLog');
+    const line = el('div', 'line ' + (mine ? 'kid' : 'coach ai'));
+    const ava = el('div', 'ava');
+    ava.appendChild(el('div', 'face', mine ? 'き' : who.slice(0, 1)));
+    ava.appendChild(document.createTextNode(mine ? 'きみ' : who));
+    line.appendChild(ava);
+    line.appendChild(el('div', 'bubble', text));
+    log.appendChild(line);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function chatForm() {
+    const v = $('chatView');
+    const f = el('div'); f.id = 'chatForm';
+    const ta = el('textarea'); ta.placeholder = 'ここに書く（キーボードのマイクで話してもOK）';
+    const send = btn('btn btn-main', '送る', async () => {
+      const text = ta.value.trim();
+      if (!text) return;
+      chatLine('', text, true);
+      ta.value = '';
+      send.disabled = true;
+      const wait = loadingEl('かんがえ中…');
+      $('chatLog').appendChild(wait);
+      try {
+        const r = await api('chatReply', { id: chat.id, text: text });
+        wait.remove();
+        chatLine(chat.who, r.message, false);
+        if (r.done) {
+          f.remove();
+          const fb = el('div', 'fb');
+          if (chat.kind === 'teach') fb.appendChild(el('div', 'big2', r.passed ? '🎉 合格！ 完全理解になったよ' : 'おしい！ またあとで教えてあげてね'));
+          else fb.appendChild(el('div', 'big2', '🎤 おつかれさま！'));
+          if (r.feedback) fb.appendChild(el('div', '', r.feedback));
+          if (r.result && r.result.points) { fb.appendChild(el('div', '', '🪙 +' + r.result.points + 'ポイント')); toast('🪙 +' + r.result.points); }
+          $('chatLog').appendChild(fb);
+          $('chatLog').scrollTop = $('chatLog').scrollHeight;
+        }
+      } catch (e) {
+        wait.remove();
+        $('chatLog').appendChild(errEl(e));
+      } finally { send.disabled = false; }
+    });
+    f.appendChild(ta); f.appendChild(send);
+    v.appendChild(f);
+  }
+
+  async function openTeach(u) {
+    const log = openChatView('📣 ソラに教えてあげよう：' + u.unitName);
+    try {
+      const r = await api('teachStart', { unitId: u.unitId });
+      Object.assign(chat, { id: r.id, who: r.who, kind: 'teach' });
+      log.innerHTML = '';
+      log.appendChild(el('div', 'hint', 'ソラがまちがえているところを、きみの言葉で説明して直してあげよう。答えを言うだけじゃなく「なぜ」も伝えてね（' + r.maxTurns + '回まで）。'));
+      chatLine(r.who, r.message, false);
+      chatForm();
+    } catch (e) { log.innerHTML = ''; log.appendChild(errEl(e)); }
+  }
+
+  async function openInterview() {
+    const log = openChatView('🎤 面接れんしゅう');
+    try {
+      const r = await api('interviewStart');
+      Object.assign(chat, { id: r.id, who: r.who, kind: 'interview' });
+      log.innerHTML = '';
+      log.appendChild(el('div', 'hint', '本番のつもりで、ていねいな言葉で答えよう。最初に結論、そのあと理由やエピソードを話すと伝わりやすいよ。'));
+      chatLine(r.who, r.message, false);
+      chatForm();
+    } catch (e) { log.innerHTML = ''; log.appendChild(errEl(e)); }
   }
 
   start();
