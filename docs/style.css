@@ -178,3 +178,10 @@ input, select { width:100%; font-size:18px; padding:14px; border-radius:12px; bo
 .chart .ttl2 { font-size:15px; font-weight:bold; margin-bottom:6px; }
 .chart svg { width:100%; height:auto; display:block; }
 .masu-card { border:2px solid var(--orange) !important; }
+
+/* 暗証番号 */
+.pinBox { max-width:420px; margin:60px auto 0; }
+.pinTitle { font-size:24px; font-weight:bold; text-align:center; margin-bottom:18px; }
+.pinDots { display:flex; justify-content:center; gap:18px; margin-bottom:26px; }
+.pinDots i { width:22px; height:22px; border-radius:50%; border:2px solid var(--main); }
+.pinDots i.on { background:var(--main); }
