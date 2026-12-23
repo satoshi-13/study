@@ -9,6 +9,9 @@ function onOpen() {
     .addItem('今日のセット（ノルマ）を今すぐ作る', 'menuRunNow')
     .addItem('教科書・カードづくりを今すぐ進める', 'menuContentNow')
     .addItem('教科書を作る・作り直す（単元IDを指定）', 'menuMakeTextbook')
+    .addSeparator()
+    .addItem('今週の振り返りを今すぐ作る（教え方メモ）', 'menuReflectNow')
+    .addItem('教え方メモを先週に戻す', 'menuRevertMemo')
     .addToUi();
 }
 
@@ -49,4 +52,13 @@ function menuMakeTextbook() {
   if (!u) { ui.alert('単元一覧に ' + id + ' がありません'); return; }
   const r = createTextbook_({ unitId: id, unitName: u['単元名'], subject: u['教科'], memo: u['メモ'] || '' });
   ui.alert('「' + u['単元名'] + '」の教科書を作りました。' + (r.dropped ? '\n検算が合わなかった例題を' + r.dropped + '問はずしています。' : ''));
+}
+
+function menuReflectNow() {
+  const r = reflectRun();
+  SpreadsheetApp.getUi().alert(r.changed ? '振り返りを作りました（' + r.message + '）。メールと「教え方メモ」シートを見てください。' : r.message);
+}
+
+function menuRevertMemo() {
+  SpreadsheetApp.getUi().alert(revertTeachingMemo());
 }

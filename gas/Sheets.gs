@@ -53,6 +53,10 @@ function ensureAllSheets_() {
   ensureSheet_(ss, '過去問', ['日付', '教科', '年度', '得点', '満点', '落とした単元', 'コメント']);
   ensureSheet_(ss, '作文', ['日付', '題', '点', 'よいところ', '直すところ', 'くせ', '本文']);
   ensureSheet_(ss, 'チャレンジ記録', ['日時', '種類', '単元ID', '単元名', '結果', 'ポイント', 'メモ']);
+  ensureSheet_(ss, STUCK.SHEET, ['ID', '日時', '問題ID', '単元ID', '単元名', '教科', '回', 'どこが', '説明の仕方', '説明',
+    '確認問題', '確認の正答', '確認の形式', '確認の選択肢', '子どもの答え', '結果', '親確認', '保留', '再出題日']);
+  ensureSheet_(ss, REFLECT.SHEET_MEMO, ['週', '教科', 'メモ', '根拠', '状態']);
+  ensureSheet_(ss, REFLECT.SHEET_REPORT, ['週', '日付', '数字のまとめ', 'AIの振り返り']);
   ensureSheet_(ss, MASU.SHEET, ['日付', '回', '種類', 'タイム（秒）', '正解数', 'ミス', '記録日時']);
   // 以前の版から使っている場合に足りない列を足す
   ['種類', '選択肢', '解説'].forEach(n => ensureCol_(sheet_(CONFIG.SHEET_PROBLEMS), n));

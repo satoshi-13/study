@@ -95,7 +95,8 @@ function activeRoot_() {
   const today = today_();
   return readRows_(sheet_('つまずき分析')).filter(r => r['根っこの単元ID'] && dstr_(r['終了日']) >= today)
     .map(r => ({ unitId: String(r['根っこの単元ID']), unitName: String(r['単元名']), reason: String(r['理由']), until: dstr_(r['終了日']) }))
-    .slice(-1);
+    // 週1回の分析と「わからない3回」の特訓が重なることがあるので、新しい2つまで
+    .reverse().filter((r, i, a) => a.findIndex(x => x.unitId === r.unitId) === i).slice(0, 2);
 }
 
 /** 最近2週間の間違いを単元をまたいで見て、本当のつまずき（根っこ）を探す */

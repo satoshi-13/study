@@ -33,6 +33,8 @@ function handle_(req) {
       submit: () => submitAnswer(req.printId, req.images, req.choices, req.timing),
       extra: () => extraSet(),
       explain: () => explainProblem(req.problemId),
+      stuckHelp: () => stuckHelp(req.problemId, req.reason),
+      stuckAnswer: () => stuckAnswer(req.id, req.answer),
       points: () => getPoints(),
       redeem: () => redeemPoints(),
       advance: () => startAdvance(),

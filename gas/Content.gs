@@ -2,7 +2,7 @@
  * 1時間ごとに動く処理：教科書と一問一答カードを少しずつ作る
  * （GASは1回6分までなので、毎朝のプリント作成とは分けて、時間内にできる分だけ進める）
  *
- *  ・月1回の模試づくり、週1回のつまずき分析（毎朝の処理が重くならないよう、こちらで）
+ *  ・月1回の模試づくり、週1回のつまずき分析・振り返り（毎朝の処理が重くならないよう、こちらで）
  *  0. 「次の単元に進む」用に、次の単元の教科書と問題を先に作っておく（1つだけ）
  *  1. 今日始めた新しい単元の教科書
  *  2. 今日始めた新しい単元のカード
@@ -31,6 +31,13 @@ function contentRun() {
   if (new Date().getDay() === AGENT.ROOT_WEEKDAY && !props.getProperty(rootKey) && timeLeft() > 120000) {
     props.setProperty(rootKey, '1');
     try { const r = rootAnalysis_(); if (r) done.push('つまずき分析:' + r.unitName); } catch (e) { console.error('つまずき分析: ' + e); }
+  }
+
+  // 振り返り：決めた曜日に週1回（教え方メモを書き直す）
+  const refKey = 'reflect_' + weekStart_(today);
+  if (new Date().getDay() === REFLECT.WEEKDAY && !props.getProperty(refKey) && timeLeft() > 120000) {
+    props.setProperty(refKey, '1');
+    try { const r = reflectRun(); done.push('振り返り:' + r.message); } catch (e) { console.error('振り返り: ' + e); }
   }
 
   if (timeLeft() > 200000) {

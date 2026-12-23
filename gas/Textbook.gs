@@ -10,9 +10,11 @@ function ensureTextbook_(unit) {
 }
 
 function createTextbook_(unit) {
-  let book = requestTextbook_(unit);
+  // 手で書いた教科書があればそれを使う（Textbooks.gs）
+  const preset = typeof PRESET_TEXTBOOKS !== 'undefined' && PRESET_TEXTBOOKS[unit.unitId];
+  let book = preset ? JSON.parse(JSON.stringify(preset)) : requestTextbook_(unit);
   let check = verifyTextbook_(book);
-  if (check.failed) {
+  if (check.failed && !preset) {
     const again = requestTextbook_(unit);
     const check2 = verifyTextbook_(again);
     if (check2.failed <= check.failed) { book = again; check = check2; }
@@ -64,6 +66,7 @@ function requestTextbook_(unit) {
     '- summary は「これだけ覚えればOK」の3行',
     '- try は自分で解く問題を2問（answer、数値なら check も）',
     '- answer は数値なら数字だけ（単位なし）。単位は unit に書く。format は「数値」「語句」「記述」',
+    teachingMemo_(unit.subject) ? '- この子への教え方メモ（毎週の振り返りで、これまでの結果から決めたもの。守る）:\n' + teachingMemo_(unit.subject) : '',
     '',
     '出力はJSONのみ:',
     '{"title":"","goal":"","question":"","sections":[',

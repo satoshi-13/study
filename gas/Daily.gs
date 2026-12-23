@@ -39,7 +39,10 @@ function dailyRun(force) {
   // 新しい単元は、裏で先に作っておいた問題があればそれを使う（作り直さない）
   const reused = takePreparedForDaily_(plan.filter(u => u.kind === '新規'));
   const toGenerate = plan.filter(u => !reused[u.unitId]);
-  const explains = wrongItems.length ? makeExplanations_(wrongItems.slice(-S2.MAX_EXPLAIN), today) : [];
+  // 「わからない3回」で保留にした問題は特訓が終わるまで出さず、再出題日が来たら戻す
+  const held = heldProblemIds_(today);
+  const retry = wrongItems.filter(w => !held[w.problemId]).concat(releaseHeld_(today));
+  const explains = retry.length ? makeExplanations_(retry.slice(-S2.MAX_EXPLAIN), today) : [];
   const generated = (toGenerate.length ? generateProblems_(toGenerate, started) : [])
     .concat(plan.filter(u => reused[u.unitId]).map(u => Object.assign({}, u, { problems: reused[u.unitId] })));
 
@@ -310,6 +313,7 @@ function requestProblems_(plan, model) {
     注意: u.noChoice ? '最近あてずっぽうの答えがあったので、選択問題は使わず、すべて書く問題（数値・語句・記述）にする' : undefined,
   }));
   const myData = plan.some(u => u.subject === '算数') ? myDataLines_() : '';
+  const memo = teachingMemo_(plan.map(u => u.subject));
   const prompt = [
     'あなたは中学受験（高知県・土佐塾中学校）を目指す小学5年生の家庭教師です。次の単元ごとに、指定の数の問題を作ってください。',
     JSON.stringify(spec),
@@ -332,6 +336,7 @@ function requestProblems_(plan, model) {
     '- 数値の問題（選択肢が数の場合も）には check に、答えを計算する式を書く。使ってよいのは数字と + - * / ( ) だけ（例: 120*0.3）',
     '- サッカーや小学生の身近な場面を、ときどき使う',
     myData ? '- 算数の単元では、使えそうなら1問だけ、子ども自身の記録を使った問題にする（記録：' + myData + '）' : '',
+    memo ? '- この子への教え方メモ（毎週の振り返りで、これまでの結果から決めたもの。守る）:\n' + memo : '',
     '',
     '出力はJSONのみ:',
     '{"units":[{"unitId":"","intro":"","problems":[{"text":"","answer":"","format":"数値","check":""},{"text":"","answer":"","format":"選択","choices":["","","",""]}]}]}',
@@ -398,6 +403,10 @@ function makeExplanations_(wrongItems, today) {
       連続で間違えた回数: Number((m.map[w.unitId] || {})['連続不正解']) || 1,
       これまでの説明の仕方: past.filter(p => String(p['単元ID']) === String(w.unitId)).map(p => p['説明の仕方']),
     }));
+    const subs = need.map(w => w.subject).filter((x, i, a) => x && a.indexOf(x) === i);
+    const memo = teachingMemo_(subs);
+    const rank = {};
+    subs.forEach(x => { rank[x] = styleRank_(x); });
     const prompt = [
       '小学5年生が間違えた問題の解説を書いてください。子どもが自分で読んで分かるように書きます。',
       JSON.stringify(spec),
@@ -407,6 +416,8 @@ function makeExplanations_(wrongItems, today) {
       '- 200字程度。やさしい言葉で、5年生までに習う漢字だけを使う',
       '- 「連続で間違えた回数」が2以上なら、「これまでの説明の仕方」と違う説明の仕方にする',
       '- style は「順番に分けて」「身近な例で」「図をイメージして」「言葉の意味から」のどれか',
+      '- 初めて間違えた問題は、その教科の「効きやすい説明の順番」の先頭の仕方を優先する: ' + JSON.stringify(rank),
+      memo ? '- この子への教え方メモ（これまでの結果から。守る）:\n' + memo : '',
       '- 責める言い方はしない',
       '',
       '出力はJSONのみ: {"items":[{"i":0,"style":"","text":""}]}',
@@ -462,6 +473,8 @@ function sendSummary_(printId, items, generated) {
   const pace = paceInfo_();
   const rival = rivalStatus_();
   lines.unshift('■ きょうほめてあげたいこと', praiseLine_(), '');
+  const stuck = stuckMailLines_();
+  if (stuck.length) lines.splice(3, 0, ...stuck);
   lines.splice(lines.length - 1, 0, '■ ポイント：' + pointBalance_() + '点（今週 ' + rival.kid + '点、ライバルの' + rival.name + 'は' + rival.rival + '点）', '');
   if (pace.projected) lines.splice(lines.length - 1, 0, '■ このペースだと、終わるのは ' + pace.projected + ' ごろ' + (pace.behind ? '（期限に遅れそうなので、週末に1単元多く進めます）' : ''), '');
   const pr = predict_();
