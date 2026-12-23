@@ -856,7 +856,10 @@
           eb.disabled = true; eb.textContent = '解説を作っているよ…';
           try {
             const x = await api('explain', { problemId: it.id });
-            eb.replaceWith(el('div', 'ex2', x.text));
+            const wrap = el('div');
+            wrap.appendChild(el('div', 'ex2', x.text));
+            wrap.appendChild(stuckButton(it.id));
+            eb.replaceWith(wrap);
           } catch (e) { eb.replaceWith(errEl(e)); }
         });
         eb.style.marginTop = '8px';
@@ -875,6 +878,98 @@
     box.appendChild(back);
     solve.set = null;
     window.scrollTo(0, 0);
+  }
+
+  /* ===== まだわからない（言い換え → 似た問題 → 2回でダメならおうちの人へ） ===== */
+  const STUCK_REASONS = ['問題文の意味', '式の立て方', '計算', '言葉・用語', 'ぜんぶ'];
+
+  function stuckButton(problemId) {
+    const box = el('div', 'stuck');
+    const b = btn('small-btn sub', '🤔 まだわからない…', () => {
+      b.remove();
+      box.appendChild(reasonPicker(problemId, box));
+    });
+    box.appendChild(b);
+    return box;
+  }
+
+  function reasonPicker(problemId, box) {
+    const r = el('div', 'reasons');
+    r.appendChild(el('div', 'askq', 'どこがわからない？'));
+    const row = el('div', 'chips');
+    STUCK_REASONS.forEach(name => row.appendChild(btn('chip', name, () => askStuck(problemId, name, box, r))));
+    r.appendChild(row);
+    return r;
+  }
+
+  async function askStuck(problemId, reason, box, picker) {
+    picker.replaceWith(loadingEl('ちがう説明を考えているよ…', '20秒くらい待ってね'));
+    const ld = box.lastChild;
+    try {
+      const x = await api('stuckHelp', { problemId: problemId, reason: reason });
+      const card = el('div', 'stuckCard');
+      card.appendChild(el('div', 'label', '💡 ちがう説明（' + x.step + '回目）・' + x.style));
+      card.appendChild(el('div', 'txt', x.text));
+      if (x.svg) card.appendChild(renderFig({ svg: x.svg }));
+      ld.replaceWith(card);
+      if (x.check) card.appendChild(checkProblem(problemId, x, box));
+      else {
+        card.appendChild(el('div', 'hint', '似た問題を作れなかったので、ノートで元の問題をもう一度といてみよう。'));
+        if (x.step < x.maxStep) card.appendChild(stuckButton(problemId));
+      }
+    } catch (e) {
+      ld.replaceWith(errEl(e));
+    }
+  }
+
+  function checkProblem(problemId, x, box) {
+    const c = el('div', 'check');
+    c.appendChild(el('div', 'label', '✏️ 似た問題でためそう（ポイントなし）'));
+    c.appendChild(el('div', 'prob', x.check.text));
+    const done = async answer => {
+      c.querySelectorAll('button').forEach(b2 => { b2.disabled = true; });
+      try {
+        const r = await api('stuckAnswer', { id: x.id, answer: answer });
+        const pad = c.querySelector('.pad');
+        if (pad) pad.remove(); // 答えたあとはテンキーをしまう（入れた数は残す）
+        const msg = el('div', 'verdict ' + (r.ok ? 'ok' : 'ng'));
+        if (r.ok) msg.textContent = '⭕ せいかい！わかったね！ あしたの「ときなおし」で元の問題にもう一度ちょうせんしよう';
+        else if (r.next === 'again') msg.textContent = '❌ 答えは ' + r.answer + '。だいじょうぶ、ちがう言い方でもう1回説明するね';
+        else msg.textContent = '❌ 答えは ' + r.answer + '。ここはおうちの人と一緒に見よう。おうちの人にお知らせしたよ。あしたから「' + r.rootName + '」を少し練習して、' + r.until + ' に元の問題にもう一度ちょうせんするよ';
+        c.appendChild(msg);
+        if (r.next === 'again') c.appendChild(stuckButton(problemId));
+      } catch (e) {
+        c.appendChild(errEl(e));
+        c.querySelectorAll('button').forEach(b2 => { b2.disabled = false; });
+      }
+    };
+    if (x.check.format === '選択') {
+      const ch = el('div', 'choices');
+      x.check.choices.forEach(t => ch.appendChild(btn('choice', t, () => done(t))));
+      c.appendChild(ch);
+    } else {
+      c.appendChild(answerPad(done));
+    }
+    return c;
+  }
+
+  /** 数を答えるテンキー（電話と同じ並び：上が1 2 3） */
+  function answerPad(onDone) {
+    const w = el('div');
+    let v = '';
+    const disp = el('div', 'padDisp', '　');
+    const show = () => { disp.textContent = v || '　'; };
+    const pad = el('div', 'pad');
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9'].forEach(k => pad.appendChild(btn('', k, () => { if (v.length < 12) { v += k; show(); } })));
+    pad.appendChild(btn('fn', '.', () => { if (v && v.indexOf('.') < 0 && v.indexOf('/') < 0) { v += '.'; show(); } }));
+    pad.appendChild(btn('', '0', () => { if (v.length < 12) { v += '0'; show(); } }));
+    pad.appendChild(btn('fn', 'けす', () => { v = v.slice(0, -1); show(); }));
+    pad.appendChild(btn('fn', '分数 /', () => { if (v && v.indexOf('/') < 0 && v.indexOf('.') < 0) { v += '/'; show(); } }));
+    pad.appendChild(el('span'));
+    pad.appendChild(btn('nx', 'こたえる', () => { if (v && !/[./]$/.test(v)) onDone(v); }));
+    w.appendChild(disp);
+    w.appendChild(pad);
+    return w;
   }
 
   /* ===== 一問一答 ===== */

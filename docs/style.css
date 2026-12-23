@@ -219,3 +219,24 @@ input, select { width:100%; font-size:18px; padding:14px; border-radius:12px; bo
 #chatForm button { width:96px; font-size:18px; padding:14px 0; }
 .ai .face { background:#2a5fa8; }
 .fb { background:#fff8e6; border-radius:14px; padding:14px 16px; font-size:16px; line-height:1.7; margin:10px 0; }
+
+/* まだわからない */
+.small-btn.sub { background:#fff; color:var(--main); border:2px solid var(--main); margin-top:10px; }
+.stuck .reasons { margin-top:10px; }
+.stuck .reasons .askq { font-weight:bold; font-size:16px; margin-bottom:8px; }
+.chips { display:flex; flex-wrap:wrap; gap:8px; }
+.chip { font-size:16px; padding:10px 14px; border-radius:999px; border:2px solid var(--line); background:#fff; color:var(--ink); font-family:inherit; }
+.stuckCard { background:var(--main-soft); border-radius:12px; padding:12px 14px; margin-top:10px; }
+.stuckCard .label, .check .label { font-size:14px; font-weight:bold; color:var(--main); margin-bottom:6px; }
+.stuckCard .txt { font-size:16px; line-height:1.8; white-space:pre-wrap; }
+.stuckCard .fig { margin-top:8px; }
+.check { background:#fff; border:2px dashed var(--orange); border-radius:12px; padding:12px; margin-top:12px; }
+.check .label { color:var(--orange); }
+.check .prob { font-size:17px; font-weight:bold; line-height:1.7; margin-bottom:10px; }
+.check .choices { display:grid; gap:8px; }
+.check .choice { font-size:17px; padding:12px; border-radius:10px; border:2px solid var(--line); background:#fff; font-family:inherit; text-align:left; }
+.padDisp { font-size:28px; font-weight:bold; text-align:center; border:2px solid var(--line); border-radius:10px; padding:8px; margin-bottom:8px; background:#fff; letter-spacing:2px; }
+.check .pad { max-width:320px; margin:0 auto; }
+.verdict { margin-top:10px; padding:10px 12px; border-radius:10px; font-weight:bold; line-height:1.6; }
+.verdict.ok { background:var(--main-soft); color:var(--main); }
+.verdict.ng { background:#fdecec; color:var(--bad); }
