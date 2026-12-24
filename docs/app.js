@@ -9,21 +9,38 @@
   const store = {
     get url() { return GAS_URL; },
     get token() { try { return localStorage.getItem('appPin') || ''; } catch (e) { return ''; } },
-    savePin(pin) { try { localStorage.setItem('appPin', pin); } catch (e) {} },
-    clear() { try { localStorage.removeItem('appPin'); } catch (e) {} },
+    // だれがログインしているか（{id, name}）。前の版で入れた端末は、最初は空（＝1人目として動く）
+    get child() { try { return JSON.parse(localStorage.getItem('appChild') || 'null'); } catch (e) { return null; } },
+    savePin(pin, child) {
+      try { localStorage.setItem('appPin', pin); if (child) localStorage.setItem('appChild', JSON.stringify(child)); } catch (e) {}
+    },
+    saveChild(child) { try { localStorage.setItem('appChild', JSON.stringify(child)); } catch (e) {} },
+    clear() { try { localStorage.removeItem('appPin'); localStorage.removeItem('appChild'); } catch (e) {} },
   };
+  const homeCacheKey = () => 'homeCache_' + ((store.child && store.child.id) || 'main');
 
   /* ===== API ===== */
   // Content-Type を text/plain にすると、GASへの送信で事前確認（CORS）が起きない
+  // 読むだけの操作。これ以外（答えの提出・記録など）をしたら、覚えておいた画面を捨てる
+  const READ_ACTIONS = ['ping', 'home', 'sets', 'set', 'points', 'challenge', 'masu', 'textbooks', 'textbook', 'cards'];
+  const prefetched = {};   // 先に読んでおいたセット（id → Promise）
+
+  function forgetCaches() {
+    try { localStorage.removeItem(homeCacheKey()); } catch (e) { /* なにもしない */ }
+    Object.keys(prefetched).forEach(k => delete prefetched[k]);
+  }
+
   async function api(action, params, override) {
+    if (READ_ACTIONS.indexOf(action) < 0) forgetCaches();
     const url = (override && override.url) || store.url;
     const token = (override && override.token) || store.token;
+    const child = override && override.child ? override.child : (store.child ? store.child.id : '');
     let res;
     try {
       res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(Object.assign({ action: action, token: token }, params || {})),
+        body: JSON.stringify(Object.assign({ action: action, token: token, child: child }, params || {})),
       });
     } catch (e) {
       throw new Error('インターネットにつながっていないかも');
@@ -42,6 +59,18 @@
     return e;
   }
   function btn(cls, text, onClick) { const b = el('button', cls, text); b.onclick = onClick; return b; }
+  /** 連打するボタン用：指がふれた瞬間に反応する（click を待たない） */
+  function tapBtn(cls, text, onTap) {
+    const b = el('button', cls, text);
+    b.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      b.classList.add('press');
+      setTimeout(() => b.classList.remove('press'), 120);
+      onTap();
+    });
+    b.addEventListener('click', e => e.preventDefault());
+    return b;
+  }
   function errEl(e) { return el('div', 'err', 'うまくいかなかったよ：' + (e && e.message ? e.message : e)); }
   function loadingEl(msg, sub) {
     const d = el('div', 'loading');
@@ -69,23 +98,69 @@
     if (!store.token) { showSetup(); return; }
     $('setupView').classList.add('hidden');
     $('appView').classList.remove('hidden');
+    showWho();
     switchTab('home');
   }
 
+  function showWho() {
+    const c = store.child;
+    $('whoName').textContent = c ? c.name : '';
+    $('whoBtn').classList.toggle('hidden', !c);
+  }
+
+  /* ===== ログイン（名前をえらんで、自分の4桁） ===== */
   let pin = '';
-  function showSetup() {
+  let picked = null;
+
+  async function showSetup() {
     $('appView').classList.add('hidden');
     $('setupView').classList.remove('hidden');
+    $('pinBox').classList.add('hidden');
+    $('whoBox').classList.remove('hidden');
+    $('whoErr').classList.add('hidden');
+    const list = $('whoList');
+    list.innerHTML = '';
+    list.appendChild(loadingEl());
+    let kids;
+    try {
+      kids = await api('children', {}, { token: '-' });
+    } catch (e) {
+      list.innerHTML = '';
+      $('whoErr').textContent = e.message;
+      $('whoErr').classList.remove('hidden');
+      list.appendChild(btn('btn btn-main', 'もう一度', showSetup));
+      return;
+    }
+    list.innerHTML = '';
+    if (kids.length === 1) { askPin(kids[0], true); return; }
+    kids.forEach(k => {
+      const b = btn('whoPick', '', () => askPin(k, false));
+      b.appendChild(el('span', 'face', k.grade <= 2 ? '🐣' : '⚽'));
+      b.appendChild(el('span', 'nm', k.name));
+      b.appendChild(el('span', 'gr', k.grade + '年生'));
+      list.appendChild(b);
+    });
+  }
+
+  function askPin(kid, only) {
+    picked = kid;
+    $('whoBox').classList.add('hidden');
+    $('pinBox').classList.remove('hidden');
+    $('whoBack').classList.toggle('hidden', !!only);
+    $('pinTitle').textContent = '🔑 ' + kid.name + 'の ばんごう';
+    $('setupErr').classList.add('hidden');
     pin = '';
     drawPin();
     const pad = $('pinPad');
     pad.innerHTML = '';
     // 電話式の並び（上段が 1 2 3）
-    ['1', '2', '3', '4', '5', '6', '7', '8', '9'].forEach(k => pad.appendChild(btn('', k, () => pressPin(k))));
-    pad.appendChild(btn('fn', 'けす', () => { pin = pin.slice(0, -1); drawPin(); }));
-    pad.appendChild(btn('', '0', () => pressPin('0')));
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9'].forEach(k => pad.appendChild(tapBtn('', k, () => pressPin(k))));
+    pad.appendChild(tapBtn('fn', 'けす', () => { pin = pin.slice(0, -1); drawPin(); }));
+    pad.appendChild(tapBtn('', '0', () => pressPin('0')));
     pad.appendChild(el('span'));
   }
+
+  $('whoBack').onclick = () => showSetup();
 
   function drawPin() {
     document.querySelectorAll('#pinDots i').forEach((d, i) => d.classList.toggle('on', i < pin.length));
@@ -98,8 +173,8 @@
     if (pin.length < 4) return;
     $('setupErr').classList.add('hidden');
     try {
-      await api('ping', {}, { token: pin });
-      store.savePin(pin);
+      await api('ping', {}, { token: pin, child: picked.id });
+      store.savePin(pin, { id: picked.id, name: picked.name });
       start();
     } catch (e) {
       $('setupErr').textContent = e.message;
@@ -109,9 +184,13 @@
     }
   }
 
-  $('gearBtn').onclick = () => {
-    if (confirm('暗証番号を入れ直しますか？')) { store.clear(); showSetup(); }
-  };
+  /** きりかえ：ログインをやめて、名前をえらぶところから（画面は読みこみ直して前の子のものを残さない） */
+  function switchChild() {
+    store.clear();
+    location.reload();
+  }
+  $('whoBtn').onclick = () => { if (confirm('ほかの人にきりかえる？')) switchChild(); };
+  $('gearBtn').onclick = () => { if (confirm('ログインし直しますか？')) switchChild(); };
 
   /* ===== タブ ===== */
   const loaded = {};
@@ -131,17 +210,56 @@
   /* ===== きょう ===== */
   let home = null;
 
+  /** 端末の今日の日付（YYYY-MM-DD） */
+  function localToday() {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function readHomeCache() {
+    try {
+      const h = JSON.parse(localStorage.getItem(homeCacheKey()) || 'null');
+      return h && h.today === localToday() ? h : null;
+    } catch (e) { return null; }
+  }
+
   async function loadHome() {
     const box = $('homeBody');
-    box.innerHTML = '';
-    box.appendChild(loadingEl());
+    // 前に見た画面があれば、すぐに出しておいて、うしろで新しくする
+    const cached = readHomeCache();
+    if (cached) {
+      home = cached;
+      renderHome(cached);
+      box.insertBefore(el('div', 'updating', '🔄 さいしんにしています…'), box.firstChild);
+    } else {
+      box.innerHTML = '';
+      box.appendChild(loadingEl());
+    }
     try {
-      home = await api('home');
-      renderHome(home);
+      const fresh = await api('home');
+      home = fresh;
+      if (fresh.child && (!store.child || store.child.id !== fresh.child.id)) { store.saveChild(fresh.child); showWho(); }
+      try { localStorage.setItem(homeCacheKey(), JSON.stringify(fresh)); } catch (e) { /* いっぱいなら覚えない */ }
+      renderHome(fresh);
+      prefetchSets(fresh);
     } catch (e) {
+      const up = box.querySelector('.updating');
+      if (up) { up.textContent = '⚠️ 新しくできませんでした（前に見た画面です）'; return; }
       box.innerHTML = '';
       box.appendChild(errEl(e));
     }
+  }
+
+  /** 次に開きそうなセットを先に読んでおく */
+  function prefetchSets(h) {
+    const ids = [];
+    if (h.daily && !h.daily.submitted) ids.push(h.daily.id);
+    if (h.extras && h.extras.open) ids.push(h.extras.open);
+    ids.forEach(id => {
+      if (prefetched[id]) return;
+      prefetched[id] = api('set', { printId: id });
+      prefetched[id].catch(() => { delete prefetched[id]; });
+    });
   }
 
   function renderHome(h) {
@@ -219,7 +337,7 @@
 
     const p = h.progress;
     const pg = el('div', 'prog');
-    pg.appendChild(el('div', 'ttl', '3〜5年の進み具合'));
+    pg.appendChild(el('div', 'ttl', (h.progress.label || '3〜5年') + 'の進み具合'));
     const bar = el('div', 'bar');
     const seg = (n, color) => { const s = el('div'); s.style.width = (p.total ? n / p.total * 100 : 0) + '%'; s.style.background = color; bar.appendChild(s); };
     seg(p.mastered, '#1f8a4c'); seg(p.done - p.mastered, '#7cc49a'); seg(p.learning, '#e8833a');
@@ -279,7 +397,9 @@
     v.innerHTML = '';
     v.appendChild(loadingEl());
     try {
-      masu.data = await api('masu');
+      // ホーム画面といっしょに届いていれば、それを使う（読みこみ待ちなし）
+      const pre = home && home.masuFull && home.masuFull.problem && home.masuFull.problem.date === home.today ? home.masuFull : null;
+      masu.data = pre || await api('masu');
     } catch (e) {
       v.innerHTML = '';
       v.appendChild(errEl(e));
@@ -325,11 +445,13 @@
         const i = r * 10 + c;
         const cell = el('div', 'cell' + (running && i === masu.cur ? ' cur' : ''), masu.answers[i]);
         cell.dataset.i = i;
-        if (running) cell.onclick = () => { masu.cur = i; paintCells(); };
+        if (running) cell.addEventListener('pointerdown', e => { e.preventDefault(); masu.cur = i; paintCells(); });
         grid.appendChild(cell);
       });
     });
-    wrap.appendChild(grid);
+    const body = el('div', 'masuBody');
+    body.appendChild(grid);
+    wrap.appendChild(body);
 
     if (!running) {
       const info = el('div', 'hint');
@@ -345,18 +467,19 @@
       go.style.marginTop = '14px';
       wrap.appendChild(go);
     } else {
-      wrap.appendChild(numPad());
+      body.appendChild(numPad());
     }
+    wrap.classList.toggle('running', running);
     v.appendChild(wrap);
   }
 
   // 電話式の並び（上段が 1 2 3）
   function numPad() {
-    const pad = el('div', 'pad');
-    ['1', '2', '3', '4', '5', '6', '7', '8', '9'].forEach(k => pad.appendChild(btn('', k, () => typeDigit(k))));
-    pad.appendChild(btn('fn', 'けす', () => { masu.answers[masu.cur] = ''; paintCells(); }));
-    pad.appendChild(btn('', '0', () => typeDigit('0')));
-    pad.appendChild(btn('nx', 'つぎ →', () => nextCell()));
+    const pad = el('div', 'pad masuPad');
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9'].forEach(k => pad.appendChild(tapBtn('', k, () => typeDigit(k))));
+    pad.appendChild(tapBtn('fn', 'けす', () => { masu.answers[masu.cur] = ''; paintCells(); }));
+    pad.appendChild(tapBtn('', '0', () => typeDigit('0')));
+    pad.appendChild(tapBtn('nx', 'つぎ →', () => nextCell()));
     return pad;
   }
 
@@ -364,7 +487,8 @@
     if (masu.finished) return;
     const v = masu.answers[masu.cur];
     masu.answers[masu.cur] = (v.length >= 2 ? '' : v) + k;
-    if (masu.answers[masu.cur].length >= 2) nextCell(); else paintCells();
+    paintCells(); // 2けた目を表に出してから次のマスへ（最後のマスでも見えるように）
+    if (masu.answers[masu.cur].length >= 2) nextCell();
   }
 
   function nextCell() {
@@ -402,6 +526,7 @@
     if (pad) pad.replaceWith(loadingEl('記録中…'));
     try {
       masu.data = await api('masuSave', { round: masu.round, seconds: seconds, correct: correct });
+      if (home) home.masuFull = masu.data; // 続けて開いても、きのうの状態にならないように
       renderMasuDone(seconds, correct);
     } catch (e) {
       const l = document.querySelector('#masuView .loading');
@@ -433,6 +558,12 @@
       cmp = correct === 50 ? '全問せいかい！' : 'まちがいは ' + (50 - correct) + 'こ。ていねいにね';
     }
     res.appendChild(el('div', 'cmp', cmp));
+    if (d.earned !== undefined) {
+      res.appendChild(el('div', 'pts', d.earned
+        ? '🪙 +' + d.earned + 'ポイント（いま ' + d.balance + 'ポイント）'
+        : 'ポイントは ' + d.clearMin + 'こ以上せいかいでもらえるよ'));
+    }
+    wrap.classList.remove('running');
     wrap.appendChild(res);
     wrap.appendChild(masuChart(d.history));
     wrap.appendChild(btn('btn btn-main', 'もどる', closeMasu));
@@ -670,7 +801,9 @@
     box.innerHTML = '';
     box.appendChild(loadingEl());
     try {
-      startSet(await api('set', { printId: id }));
+      const pre = prefetched[id];
+      delete prefetched[id];
+      startSet(await (pre || api('set', { printId: id })));
     } catch (e) {
       box.innerHTML = '';
       box.appendChild(errEl(e));

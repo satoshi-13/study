@@ -17,12 +17,20 @@
 
   <!-- 最初の設定（4桁の暗証番号） -->
   <section id="setupView" class="hidden">
-    <div class="pinBox">
-      <div class="pinTitle">🔑 あんしょうばんごう</div>
+    <!-- 1. 名前をえらぶ -->
+    <div class="pinBox" id="whoBox">
+      <div class="pinTitle">だれがやる？</div>
+      <div class="whoList" id="whoList"><div class="loading"><div class="ball">⚽</div><div>よみこみ中…</div></div></div>
+      <div id="whoErr" class="err hidden"></div>
+    </div>
+    <!-- 2. 自分の番号 -->
+    <div class="pinBox hidden" id="pinBox">
+      <div class="pinTitle" id="pinTitle">🔑 ばんごう</div>
       <div class="pinDots" id="pinDots"><i></i><i></i><i></i><i></i></div>
       <div class="pad" id="pinPad"></div>
       <div id="setupErr" class="err hidden"></div>
-      <div class="hint" style="text-align:center">最初の1回だけ入れればOK。この端末が覚えます。</div>
+      <button class="back" id="whoBack" style="margin-top:14px">◀ 名前をえらびなおす</button>
+      <div class="hint" style="text-align:center">一度入れたら、この端末が覚えます。きりかえるときは右上の名前をおしてね。</div>
     </div>
   </section>
 
@@ -38,6 +46,7 @@
 
     <!-- きょう -->
     <div id="homeTab" class="tabBody">
+      <button class="who" id="whoBtn">👤 <span id="whoName"></span>　きりかえ ⇄</button>
       <div id="homeBody"><div class="loading"><div class="ball">⚽</div><div>よみこみ中…</div></div></div>
     </div>
 

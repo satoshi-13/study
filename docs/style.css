@@ -1,5 +1,7 @@
 :root { --main:#1f8a4c; --main-soft:#e6f4ec; --orange:#e8833a; --orange-soft:#fff3e8; --ink:#1d2a23; --sub:#5d6b63; --line:#d5ddd8; --warn:#d98a00; --bad:#d64545; --bg:#f6f8f7; }
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html { -webkit-text-size-adjust:100%; }
+button { touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
 body { margin:0; font-family:"UD デジタル 教科書体 N-R","Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif; color:var(--ink); background:var(--bg); }
 .wrap { max-width:720px; margin:0 auto; padding:0 20px calc(48px + env(safe-area-inset-bottom)); }
 h1 { font-size:26px; margin:8px 0 18px; }
@@ -157,8 +159,8 @@ input, select { width:100%; font-size:18px; padding:14px; border-radius:12px; bo
 .masu .ttl { font-size:22px; font-weight:bold; }
 .masu .close { font-size:16px; border:none; background:none; color:var(--sub); font-family:inherit; }
 .masu .timer { font-size:44px; font-weight:bold; color:var(--main); font-variant-numeric:tabular-nums; text-align:center; margin:4px 0 10px; }
-.grid { display:grid; grid-template-columns:repeat(11, 1fr); gap:3px; margin-bottom:14px; }
-.grid div { aspect-ratio:1; display:flex; align-items:center; justify-content:center; font-size:22px; font-weight:bold; border-radius:6px; font-variant-numeric:tabular-nums; }
+.grid { display:grid; grid-template-columns:repeat(11, minmax(0, 1fr)); gap:3px; margin:0 auto 14px; container-type:inline-size; }
+.grid div { aspect-ratio:1; display:flex; align-items:center; justify-content:center; font-size:22px; font-size:min(30px, 3.8cqw); font-weight:bold; user-select:none; -webkit-user-select:none; touch-action:manipulation; border-radius:6px; font-variant-numeric:tabular-nums; }
 .grid .hd { background:#dcefe3; color:var(--main); }
 .grid .sym { background:var(--main); color:#fff; font-size:26px; }
 .grid .cell { background:#fff; border:1px solid var(--line); color:var(--ink); cursor:pointer; }
@@ -240,3 +242,32 @@ input, select { width:100%; font-size:18px; padding:14px; border-radius:12px; bo
 .verdict { margin-top:10px; padding:10px 12px; border-radius:10px; font-weight:bold; line-height:1.6; }
 .verdict.ok { background:var(--main-soft); color:var(--main); }
 .verdict.ng { background:#fdecec; color:var(--bad); }
+
+/* 50マス：画面に収める（縦向きは上下、横向きは左右に並べる） */
+.masuBody { display:flex; flex-direction:column; align-items:center; gap:12px; }
+.masuBody .grid { width:min(100%, calc((100dvh - 440px) * 11 / 6)); margin-bottom:0; }
+.masu.running { max-width:1100px; }
+.masu.running .timer { font-size:34px; margin:0 0 6px; }
+.masu.running .bar2 { margin-bottom:4px; }
+.masuPad { width:min(100%, 420px); user-select:none; -webkit-user-select:none; }
+.masuPad button { padding:0; height:min(68px, calc((100dvh - 200px) / 9)); min-height:48px; }
+.pad button.press { background:var(--main-soft); transform:scale(0.96); }
+.pad button.nx.press { background:#176b3a; }
+@media (orientation: landscape) and (min-width: 700px) {
+  .masu.running .masuBody { flex-direction:row; align-items:center; justify-content:center; gap:20px; }
+  .masu.running .masuBody .grid { width:min(calc(100vw - 32px - 300px - 20px), calc((100dvh - 130px) * 11 / 6)); }
+  .masu.running .masuPad { width:300px; flex:none; }
+  .masu.running .masuPad button { height:calc((100dvh - 190px) / 4); max-height:84px; min-height:52px; }
+}
+.masu .result .pts { margin-top:8px; font-size:18px; font-weight:bold; color:var(--orange); }
+.updating { font-size:13px; color:var(--sub); text-align:center; margin:-4px 0 8px; }
+
+/* ログイン：名前をえらぶ・きりかえ */
+.whoList { display:grid; gap:14px; }
+.whoPick { display:flex; align-items:center; gap:16px; padding:18px 22px; border-radius:18px; border:2px solid var(--line); background:#fff; font-family:inherit; color:var(--ink); text-align:left; }
+.whoPick .face { font-size:40px; }
+.whoPick .nm { font-size:28px; font-weight:bold; flex:1; }
+.whoPick .gr { font-size:16px; color:var(--sub); }
+.whoPick.press, .whoPick:active { border-color:var(--main); background:var(--main-soft); }
+#homeTab { position:relative; }
+.who { position:absolute; right:0; top:-4px; z-index:2; padding:4px 12px !important; font-family:inherit; font-size:15px; font-weight:bold; color:var(--main); background:#fff; border:2px solid var(--main); border-radius:999px; padding:6px 12px; box-shadow:0 2px 8px rgba(0,0,0,.08); }
