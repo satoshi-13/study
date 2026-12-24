@@ -16,7 +16,12 @@ function dailyRun(force) {
   ensureAllSheets_();
   ensureGradeUnits_(); // 4月に学年が上がったら、新しい学年の単元を足す
   const today = today_();
-  const wrongItems = processLogs_();
+  // 間違えた問題は「ときなおし」にするまで覚えておく（途中で止まっても、次の実行で出せるように）
+  const props = childProps_();
+  const before = JSON.parse(props.getProperty('pending_retry') || '[]');
+  const fresh = processLogs_();
+  const wrongItems = before.concat(fresh.filter(w => !before.some(b => b.problemId === w.problemId)));
+  if (fresh.length) props.setProperty('pending_retry', JSON.stringify(wrongItems.slice(-30)));
   catchUpPoints_();
   computeIntervalMultipliers_();
   weeklyRivalBonus_();
@@ -44,7 +49,8 @@ function dailyRun(force) {
   const held = heldProblemIds_(today);
   const retry = wrongItems.filter(w => !held[w.problemId]).concat(releaseHeld_(today));
   const explains = retry.length ? makeExplanations_(retry.slice(-S2.MAX_EXPLAIN), today) : [];
-  const generated = (toGenerate.length ? generateProblems_(toGenerate, started) : [])
+  // GASは1回6分まで。問題づくりは始めてから3分半までにして、書きこみとメールの時間を残す
+  const generated = (toGenerate.length ? generateProblems_(toGenerate, started, undefined, S2.DAILY_BUDGET_MS) : [])
     .concat(plan.filter(u => reused[u.unitId]).map(u => Object.assign({}, u, { problems: reused[u.unitId] })));
 
   // 並べ方：解き直し → 復習・演習 → 新しい単元（プリントの番号と同じ順）
@@ -64,6 +70,7 @@ function dailyRun(force) {
   }
 
   writeProblems_(printId, items);
+  props.deleteProperty('pending_retry'); // ときなおしに入れたので忘れてよい
   clearHomeCache_();
   sendSummary_(printId, items, generated);
   return { message: '今日のセット ' + printId + ' を用意しました（' + items.length + '問）' };
@@ -286,18 +293,19 @@ function lastWrongProblem_(unitId) {
 
 /* ========== 3. 問題をつくる（検算つき） ========== */
 
-function generateProblems_(plan, started, model) {
+function generateProblems_(plan, started, model, budgetMs) {
+  const budget = budgetMs || S4.TIME_BUDGET_MS;
   const result = {};
   const chunks = [];
   for (let i = 0; i < plan.length; i += S2.UNITS_PER_REQUEST) chunks.push(plan.slice(i, i + S2.UNITS_PER_REQUEST));
   chunks.forEach(ch => {
-    if (Date.now() - started > S4.TIME_BUDGET_MS) return; // 時間切れなら残りはあきらめる
+    if (Date.now() - started > budget) return; // 時間切れなら残りはあきらめる
     const r = requestProblems_(ch, model);
     Object.keys(r).forEach(k => { result[k] = r[k]; });
   });
   // 検算で数が足りなくなった単元だけ、時間があればもう一度
   const short = plan.filter(u => (result[u.unitId] || []).length < u.count);
-  if (short.length && Date.now() - started < S4.TIME_BUDGET_MS - 60000) {
+  if (short.length && Date.now() - started < budget - 60000) {
     const again = requestProblems_(short.slice(0, S2.UNITS_PER_REQUEST), model);
     short.forEach(u => { result[u.unitId] = (result[u.unitId] || []).concat(again[u.unitId] || []); });
   }

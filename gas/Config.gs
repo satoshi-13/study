@@ -52,7 +52,8 @@ const S2 = {
   MAX_EXPLAIN: 6,
   UNITS_PER_REQUEST: 6,      // AIへの問題作成は6単元ずつに分けて頼む
 
-  RUN_HOUR: 4,               // 毎朝のプリント作成の時刻
+  RUN_HOUR: 4,                 // 毎朝のプリント作成の時刻
+  DAILY_BUDGET_MS: 210000,     // 毎朝の処理で問題づくりに使える時間（3分半。GASは1回6分まで）
 };
 
 const S3 = {

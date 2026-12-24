@@ -60,13 +60,13 @@ function menuChildren() {
       P.setProperty(i === 0 ? 'APP_TOKEN' : 'PIN_' + c.id, pin);
     }
     if (i > 0) {
-      const r = setupChild_(c);
-      lines.push(c.name + '：スプレッドシートを用意しました（' + r.units + '単元）\n  ' + r.url);
+      queueJob_('setupChild', c.id);
+      lines.push(c.name + '：スプレッドシートの準備を始めました（1〜2分。できたらURLをメールします）');
     } else {
       lines.push(c.name + '：' + (pin ? '番号を変えました' : 'そのまま'));
     }
   });
-  ui.alert(lines.join('\n') + '\n\n追加した子の毎朝のセットを動かすには、「② 自動実行をオンにする」をもう一度押してください。');
+  ui.alert(lines.join('\n'));
 }
 
 /** 「今すぐ」系のメニューで、どの子の分かを聞く */
@@ -85,15 +85,88 @@ function askChild_(title) {
 function menuRunNow() {
   const c = askChild_('今日のセットを作る');
   if (!c) return;
-  SpreadsheetApp.getUi().alert(c.name + '：' + dailyRun(true).message);
+  queueJob_('daily', c.id);
+  queuedAlert_(c, '今日のセット');
 }
 
 function menuContentNow() {
   const c = askChild_('教科書・カードづくり');
   if (!c) return;
-  const done = contentRun();
-  SpreadsheetApp.getUi().alert(c.name + '：' + (done.length ? '作成しました：\n' + done.join('\n') : '今は作るものがありません'));
+  queueJob_('content', c.id);
+  queuedAlert_(c, '教科書・カード');
 }
+
+function queuedAlert_(c, what) {
+  SpreadsheetApp.getUi().alert(c.name + 'の' + what + 'を、うしろで作り始めました。\n2〜5分ほどでできて、メールでお知らせします。\nこの画面は閉じても大丈夫です（途中で止まっても、もう一度押せば続きから作り直せます）。');
+}
+
+/* ===== 時間のかかる処理は、うしろで1つずつ動かす（メニューの画面を待たせない・6分で止まらないように） ===== */
+function queueJob_(job, childId, arg) {
+  const P = PropertiesService.getScriptProperties();
+  const q = JSON.parse(P.getProperty('job_queue') || '[]');
+  if (!q.some(j => j.job === job && j.child === childId && j.arg === (arg || ''))) q.push({ job: job, child: childId, arg: arg || '' });
+  P.setProperty('job_queue', JSON.stringify(q));
+  scheduleJobs_();
+}
+
+function scheduleJobs_() {
+  if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'runQueuedJobs')) {
+    ScriptApp.newTrigger('runQueuedJobs').timeBased().after(5000).create();
+  }
+}
+
+function runQueuedJobs() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'runQueuedJobs').forEach(t => ScriptApp.deleteTrigger(t));
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) { scheduleJobs_(); return; }
+  let job;
+  try {
+    const P = PropertiesService.getScriptProperties();
+    const q = JSON.parse(P.getProperty('job_queue') || '[]');
+    job = q.shift();
+    P.setProperty('job_queue', JSON.stringify(q));
+    if (q.length) scheduleJobs_(); // 残りは次の回に（1回に1つ）
+  } finally {
+    lock.releaseLock();
+  }
+  if (!job) return;
+  const c = childById_(job.child) || CHILDREN[0];
+  const me = Session.getEffectiveUser().getEmail();
+  try {
+    if (job.job === 'setupChild') {
+      const r = setupChild_(c);
+      useChild_(c);
+      MailApp.sendEmail(me, mailTag_() + 'スプレッドシートを用意しました', c.name + 'さん用のスプレッドシートができました（' + r.units + '単元）。\n' + r.url +
+        '\n\nアプリの「きりかえ」から ' + c.name + ' をえらんで、番号でログインできます。\n毎朝のセットを動かすには、メニュー「② 自動実行をオンにする」をもう一度押してください。');
+      return;
+    }
+    useChild_(c);
+    if (job.job === 'daily') {
+      const r = dailyRun(true);
+      // うまくいったときは「今日のセット」のメールが届く。届かない結果のときだけ知らせる
+      if (!/用意しました/.test(r.message)) MailApp.sendEmail(me, mailTag_() + '今日のセット', r.message);
+    } else if (job.job === 'content') {
+      const done = contentRun();
+      MailApp.sendEmail(me, mailTag_() + '教科書・カードづくり', done.length ? '作成しました：\n' + done.join('\n') : '今は作るものがありませんでした');
+    } else if (job.job === 'textbook') {
+      const u = loadUnits_().find(r => String(r['単元ID']) === job.arg);
+      const r = createTextbook_({ unitId: job.arg, unitName: u['単元名'], subject: u['教科'], memo: u['メモ'] || '' });
+      MailApp.sendEmail(me, mailTag_() + '教科書ができました', '「' + u['単元名'] + '」の教科書を作りました。アプリの「教科書」で見られます。' +
+        (r.dropped ? '\n検算が合わなかった例題を' + r.dropped + '問はずしています。' : ''));
+    } else if (job.job === 'reflect') {
+      const r = reflectRun(); // 変えたときは振り返りのメールが届く
+      if (!r.changed) MailApp.sendEmail(me, mailTag_() + '振り返り', r.message);
+    }
+  } catch (e) {
+    console.error(e);
+    useChild_(c);
+    MailApp.sendEmail(me, mailTag_() + 'うまくいきませんでした', job.job + ' の途中でエラーが出ました：' + e +
+      '\n\n途中まで作ったものは残らないので、メニューからもう一度押せば作り直せます。');
+  } finally {
+    useChild_(CHILDREN[0]);
+  }
+}
+
 
 function menuMakeTextbook() {
   if (!askChild_('教科書を作る')) return;
@@ -103,14 +176,15 @@ function menuMakeTextbook() {
   const id = res.getResponseText().trim();
   const u = loadUnits_().find(r => String(r['単元ID']) === id);
   if (!u) { ui.alert('単元一覧に ' + id + ' がありません'); return; }
-  const r = createTextbook_({ unitId: id, unitName: u['単元名'], subject: u['教科'], memo: u['メモ'] || '' });
-  ui.alert('「' + u['単元名'] + '」の教科書を作りました。' + (r.dropped ? '\n検算が合わなかった例題を' + r.dropped + '問はずしています。' : ''));
+  queueJob_('textbook', child_().id, id);
+  queuedAlert_(child_(), '「' + u['単元名'] + '」の教科書');
 }
 
 function menuReflectNow() {
-  if (!askChild_('振り返り')) return;
-  const r = reflectRun();
-  SpreadsheetApp.getUi().alert(r.changed ? '振り返りを作りました（' + r.message + '）。メールと「教え方メモ」シートを見てください。' : r.message);
+  const c = askChild_('振り返り');
+  if (!c) return;
+  queueJob_('reflect', c.id);
+  queuedAlert_(c, '振り返り');
 }
 
 function menuRevertMemo() {
