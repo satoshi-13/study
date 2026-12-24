@@ -43,7 +43,7 @@ function makeStuckHelp_(problemId, reason) {
   const memo = teachingMemo_(String(p['教科'] || ''));
 
   const prompt = [
-    '小学5年生が、問題を間違えて解説を読んだけれど「まだわからない」と言っています。説明のしかたを変えて、もう一度教えてください。',
+    '' + kidLabel_() + 'が、問題を間違えて解説を読んだけれど「まだわからない」と言っています。説明のしかたを変えて、もう一度教えてください。',
     JSON.stringify({
       教科: p['教科'], 単元: p['単元名'], 問題文: p['問題文'], 正答: String(p['正答']),
       子どもの答え: last['読み取った答え'] || '', 間違いの種類: last['間違いの種類'] || '',
@@ -57,7 +57,7 @@ function makeStuckHelp_(problemId, reason) {
     '- 「わからないところ」に一番ていねいに答える。「ぜんぶ」なら、問題が何をきいているかから始める',
     '- 2回目は、数をもっと小さくしたり、ひとつ前の考え方にもどったりして、もっとやさしくする',
     '- 答えの数字や答えの言葉そのものは書かない。最後は「さあ、似た問題でためしてみよう」で終える',
-    '- 250字以内。やさしい言葉で、5年生までに習う漢字だけを使う。責める言い方はしない',
+    '- 250字以内。やさしい言葉で、' + kanjiRule_() + '。責める言い方はしない',
     '- 説明の仕方が「図をイメージして」のときだけ、svg に図を1つ描いてよい（いらなければ空）。',
     '  <svg viewBox="0 0 600 H" xmlns="http://www.w3.org/2000/svg"> で始め、属性はシングルクォート、文字は font-size 18 以上、',
     '  色は #1f8a4c #e8833a #333 #eef6f1 だけ。画像・リンク・スクリプトは使わない。図に答えの数字は書かない',
@@ -115,7 +115,7 @@ function pickStyle_(subject, used, reason) {
 /** 毎週の振り返りで決めた「効きやすい説明の仕方」の順番（なければ決まった順） */
 function styleRank_(subject) {
   try {
-    const all = JSON.parse(PropertiesService.getScriptProperties().getProperty('styleRank') || '{}');
+    const all = JSON.parse(childProps_().getProperty('styleRank') || '{}');
     const r = (all[subject] || []).filter(s => STUCK.STYLES.indexOf(s) >= 0);
     return r.concat(STUCK.STYLES.filter(s => r.indexOf(s) < 0));
   } catch (e) {
@@ -165,7 +165,7 @@ function escalateStuck_(problemId) {
   let root = null;
   try {
     const r = askJson_([
-      '小学5年生が、次の問題を説明を3回聞いてもまだ解けません。土台になっている前の単元が抜けている可能性があります。',
+      '' + kidLabel_() + 'が、次の問題を説明を3回聞いてもまだ解けません。土台になっている前の単元が抜けている可能性があります。',
       JSON.stringify({ 単元: p['単元名'], 問題文: p['問題文'], 正答: String(p['正答']), わからないところ: tries.map(t => t['どこが']), 似た問題での答え: tries.map(t => t['子どもの答え'] + '（正答 ' + t['確認の正答'] + '）') }),
       '単元一覧: ' + JSON.stringify(candidates),
       '',
@@ -183,7 +183,7 @@ function escalateStuck_(problemId) {
   appendByHeader_(sheet_('つまずき分析'), { 日付: today_(), 根っこの単元ID: root.rootUnitId, 単元名: rootName, 理由: '【わからない3回】' + root.reason, 終了日: until });
   const again = addDays_(until, 1);
 
-  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '【家庭学習】ここで止まっています（一緒に見てあげてください）', [
+  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), mailTag_() + 'ここで止まっています（一緒に見てあげてください）', [
     '説明を3回（最初の解説＋言い換え2回）読んでも、似た問題が解けませんでした。5分だけ一緒に見てあげてください。',
     '',
     '■ 問題（' + p['教科'] + '「' + p['単元名'] + '」）',

@@ -65,7 +65,7 @@ function computeIntervalMultipliers_() {
     const rate = stat[s].ok / stat[s].n;
     mult[s] = Math.round(Math.max(0.6, Math.min(1.5, 1 + (rate - 0.85) * 2)) * 100) / 100;
   });
-  PropertiesService.getScriptProperties().setProperty('interval_mult', JSON.stringify(mult));
+  childProps_().setProperty('interval_mult', JSON.stringify(mult));
   _intervalMult = mult;
   return mult;
 }
@@ -73,7 +73,7 @@ function computeIntervalMultipliers_() {
 let _intervalMult = null;
 function intervalFor_(u, stage) {
   if (!_intervalMult) {
-    try { _intervalMult = JSON.parse(PropertiesService.getScriptProperties().getProperty('interval_mult') || '{}'); } catch (e) { _intervalMult = {}; }
+    try { _intervalMult = JSON.parse(childProps_().getProperty('interval_mult') || '{}'); } catch (e) { _intervalMult = {}; }
   }
   const base = S2.INTERVALS[Math.min(stage, S2.INTERVALS.length - 1)];
   return Math.max(1, Math.round(base * (_intervalMult[u['教科']] || 1)));
@@ -109,7 +109,7 @@ function rootAnalysis_() {
   if (wrong.length < 4) return null;
   const units = loadUnits_().map(u => ({ id: u['単元ID'], 教科: u['教科'], 学年: u['学年'], 名前: u['単元名'] }));
   const prompt = [
-    'あなたは小学5年生の学習を見ている先生です。最近2週間に間違えた問題を、単元をまたいで見てください。',
+    'あなたは' + kidLabel_() + 'の学習を見ている先生です。最近2週間に間違えた問題を、単元をまたいで見てください。',
     '表に出ている単元ではなく、本当の原因になっている「根っこ」の単元（例：速さ・割合・食塩水の間違いが、どれも小数のわり算のミスから来ている）を1つ見つけてください。',
     '間違い: ' + JSON.stringify(wrong),
     '単元一覧: ' + JSON.stringify(units),
@@ -122,7 +122,7 @@ function rootAnalysis_() {
   const name = (units.find(u => u.id === r.rootUnitId) || {}).名前;
   const until = addDays_(today_(), Math.max(3, Math.min(7, Number(r.days) || 5)) - 1);
   appendByHeader_(sheet_('つまずき分析'), { 日付: today_(), 根っこの単元ID: r.rootUnitId, 単元名: name, 理由: r.reason, 終了日: until });
-  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '【家庭学習】つまずきの根っこが見つかりました',
+  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), mailTag_() + 'つまずきの根っこが見つかりました',
     '根っこの単元：' + name + '\n' + r.reason + '\n\n' + until + ' まで、毎日のセットにこの単元の特訓を入れます。\n\n' + ss_().getUrl());
   return { unitId: r.rootUnitId, unitName: name };
 }
@@ -131,14 +131,14 @@ function rootAnalysis_() {
 
 function focusUnits_() {
   try {
-    const f = JSON.parse(PropertiesService.getScriptProperties().getProperty('focus') || '{}');
+    const f = JSON.parse(childProps_().getProperty('focus') || '{}');
     return f.until && f.until >= today_() ? (f.units || []) : [];
   } catch (e) { return []; }
 }
 
 function addFocus_(unitIds) {
   const merged = focusUnits_().concat(unitIds).filter((x, i, a) => x && a.indexOf(x) === i).slice(-8);
-  PropertiesService.getScriptProperties().setProperty('focus', JSON.stringify({ units: merged, until: addDays_(today_(), AGENT.FOCUS_DAYS) }));
+  childProps_().setProperty('focus', JSON.stringify({ units: merged, until: addDays_(today_(), AGENT.FOCUS_DAYS) }));
 }
 
 /* ========== 模試（月1回） ========== */
@@ -180,7 +180,7 @@ function analyzeMock_(printId, items) {
   const missed = items.filter(x => x.judge === '×').map(x => String(x.p['単元ID']));
   addFocus_(missed);
   const lines = Object.keys(by).map(s => s + '：' + by[s].ok + '/' + by[s].n + '（' + Math.round(by[s].ok / by[s].n * 100) + '%）');
-  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '【家庭学習】' + printId + ' の模試の結果',
+  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), mailTag_() + printId + ' の模試の結果',
     lines.join('\n') + '\n\n落とした単元（' + missed.length + '）は、これから' + AGENT.FOCUS_DAYS + '日間、毎日の復習で重点的に出します。\n\n' + ss_().getUrl());
 }
 
@@ -196,8 +196,8 @@ function mockStatus_() {
 /** 最近14日に始めた単元の数から、今の範囲（3〜5年 または 6年）が終わる日を予想する */
 function paceInfo_() {
   const today = today_();
-  const phase1 = today <= S2.PHASE1_END;
-  const end = phase1 ? S2.PHASE1_END : S2.PHASE2_END;
+  const phase1 = today <= phase1End_();
+  const end = phase1 ? phase1End_() : phase2End_();
   const m = loadMastery_();
   const remaining = m.list.filter(u => u['状態'] === '未習' && ((Number(u['学年']) || 5) <= 5 || !phase1)).length;
   const from = addDays_(today, -14).replace(/-/g, '');
@@ -302,7 +302,7 @@ function weeklyRivalBonus_() {
   const today = today_();
   if (new Date(today + 'T12:00:00').getDay() !== 1) return;
   const lastWeekEnd = addDays_(today, -1);
-  const props = PropertiesService.getScriptProperties();
+  const props = childProps_();
   const key = 'rival_' + weekStart_(lastWeekEnd);
   if (props.getProperty(key)) return;
   const r = rivalStatus_(lastWeekEnd);
@@ -328,7 +328,7 @@ function praiseLine_() {
       教え返し合格: readRows_(sheet_('チャレンジ記録')).filter(r => dstr_(r['日時']) === y).map(r => r['種類'] + '：' + r['単元名'] + ' ' + r['結果']),
     };
     if (!logs.length && !data['50マス計算']) return 'きのうは勉強の記録がありませんでした。';
-    const prompt = '小学5年生の親に送るメールの1文を書いてください。きのうの記録から、具体的にほめるべきことを1つだけ（数字を入れて）。50字以内。\n記録: ' + JSON.stringify(data) + '\n出力はJSONのみ: {"text":""}';
+    const prompt = '' + kidLabel_() + 'の親に送るメールの1文を書いてください。きのうの記録から、具体的にほめるべきことを1つだけ（数字を入れて）。50字以内。\n記録: ' + JSON.stringify(data) + '\n出力はJSONのみ: {"text":""}';
     return askJson_(prompt, 300, CONFIG.MODELS.light).text || '';
   } catch (e) {
     return '';

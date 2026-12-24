@@ -2,6 +2,7 @@
  * 50マス計算：毎日のノルマ。アプリの最初（1回目）と最後（2回目）にタイムを計る
  * ・左に5つ、上に10この数（5×10＝50マス）。その日の1回目と2回目は同じ数字
  * ・計算の種類は日によって たし算 → ひき算 → かけ算 の順に変わる
+ * ・クリア（正解40以上）で5ポイント、全問正解で10ポイント
  */
 
 const MASU = {
@@ -59,7 +60,14 @@ function saveMasu(round, seconds, correct) {
   appendByHeader_(sh, {
     日付: today, 回: round, 種類: masuProblem_(today).op, 'タイム（秒）': seconds, 正解数: correct, ミス: 50 - correct, 記録日時: new Date(),
   });
-  return getMasu();
+  // ポイント：全問正解10、クリア5（1日1回目・2回目それぞれ1回だけ。上で2回目の記録ははじいている）
+  const earned = correct >= 50 ? POINTS.MASU_PERFECT : correct >= POINTS.MASU_CLEAR_MIN ? POINTS.MASU_CLEAR : 0;
+  if (earned) addPoints_(earned, '50マス計算 ' + round + '回目（' + correct + '/50）');
+  const out = getMasu();
+  out.earned = earned;
+  out.clearMin = POINTS.MASU_CLEAR_MIN;
+  out.balance = pointBalance_();
+  return out;
 }
 
 /** メール用：きのうのタイム */

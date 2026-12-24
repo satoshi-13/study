@@ -45,7 +45,7 @@ function nextUnitCandidate_() {
   units.forEach(u => { ids[String(u['単元ID'])] = true; });
   const st = id => (m.map[id] || {})['状態'] || '未習';
   const grade = u => Number(u['学年']) || 5;
-  const phase1 = today <= S2.PHASE1_END;
+  const phase1 = today <= phase1End_();
   const busy = {};
   advanceRows_().filter(a => a.state === '準備済み' || a.state === '開始').forEach(a => { busy[a.unitId] = true; });
   todayNewUnitIds_().forEach(id => { busy[id] = true; });

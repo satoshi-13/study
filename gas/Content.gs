@@ -10,6 +10,7 @@
  */
 
 function contentRun() {
+  clearHomeCache_(); // 教科書・先取りの準備などが変わるので、ホーム画面を作り直させる
   const started = Date.now();
   const timeLeft = () => S4.TIME_BUDGET_MS - (Date.now() - started);
   ensureAllSheets_();
@@ -20,7 +21,7 @@ function contentRun() {
   };
   const done = [];
 
-  const props = PropertiesService.getScriptProperties();
+  const props = childProps_();
   const today = today_();
   // 模試：毎月 MOCK_DAY 日以降に、その月の分がまだなければ作る
   if (Number(today.slice(8)) >= AGENT.MOCK_DAY && timeLeft() > 240000) {

@@ -14,14 +14,14 @@ const CARD_PROMPT_HINT = {
 function createCards_(unit) {
   const sh = sheet_(S4.SHEET_CARDS);
   const prompt = [
-    '中学受験（土佐塾中）を目指す小学5年生の一問一答カードを作ってください。',
+    '中学受験（土佐塾中）を目指す' + kidLabel_() + 'の一問一答カードを作ってください。',
     '単元: ' + JSON.stringify({ 教科: unit.subject, 学年: unit.grade, 単元名: unit.unitName, メモ: unit.memo }),
     '枚数: ' + S4.CARDS_PER_UNIT,
     '内容の目安: ' + (CARD_PROMPT_HINT[unit.subject] || '入試に出る大事な知識'),
     '',
     'ルール:',
     '- 入試に出やすい知識を優先する。答えは短く（1〜10文字くらい）、1つに決まるものにする',
-    '- 問いは1文。5年生が読める言葉で',
+    '- 問いは1文。' + kidLabel_() + 'が読める言葉で',
     '- 正しいかどうか自信がない知識は入れない（数字や年号は確実なものだけ）',
     '',
     '出力はJSONのみ: {"cards":[{"q":"","a":""}]}',

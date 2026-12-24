@@ -14,13 +14,15 @@ function getHome() {
   const masu = getMasu();
   return {
     today: today,
-    phase: today <= S2.PHASE1_END ? 1 : 2,
+    phase: today <= phase1End_() ? 1 : 2,
+    child: { id: child_().id, name: child_().name, grade: childGrade_() },
     daily: daily,                                   // 今日のノルマ
     extras: { count: extras.length, done: extras.filter(x => x.submitted).length, max: EXTRA.MAX_SETS_PER_DAY,
       open: (extras.filter(x => !x.submitted)[0] || {}).id || '' },
     newUnits: newUnits,
     cardsDue: getDueCards().length,
     masu: { op: masu.problem.op, r1: masu.r1, r2: masu.r2 },
+    masuFull: masu,                                 // 50マスを開いたとき、もう一度読みに行かなくていいように
     advance: advanceStatus_(),
     teach: teachPending_(),
     mock: mockStatus_(),

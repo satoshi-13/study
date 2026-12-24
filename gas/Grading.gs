@@ -160,12 +160,12 @@ function checkFatigue_(rate) {
   const today = today_();
   const n = readRows_(sheet_(CONFIG.SHEET_SUBMIT)).filter(s => dstr_(s['日時']) === today).length;
   if (rate >= 0.5 || n < 2) return 0;
-  CacheService.getScriptCache().put('rest_until', String(Date.now() + AGENT.REST_MINUTES * 60000), AGENT.REST_MINUTES * 60);
+  CacheService.getScriptCache().put(childKey_('rest_until'), String(Date.now() + AGENT.REST_MINUTES * 60000), AGENT.REST_MINUTES * 60);
   return AGENT.REST_MINUTES;
 }
 
 function restLeftMinutes_() {
-  const until = Number(CacheService.getScriptCache().get('rest_until')) || 0;
+  const until = Number(CacheService.getScriptCache().get(childKey_('rest_until'))) || 0;
   return until > Date.now() ? Math.ceil((until - Date.now()) / 60000) : 0;
 }
 
@@ -211,7 +211,7 @@ function gradeWithClaude_(printId, problems, b64list) {
     番号: p['番号'], 教科: p['教科'], 問題文: p['問題文'], 正答: String(p['正答']), 答えの形式: p['答えの形式'] || '数値',
   }));
   const prompt = [
-    'あなたは小学5年生の答案を採点する先生です。画像は子どもが紙のノートに書いた答えです（複数枚のことがあります）。',
+    'あなたは' + kidLabel_() + 'の答案を採点する先生です。画像は子どもが紙のノートに書いた答えです（複数枚のことがあります）。',
     '子どもは問題番号（問3 など）を書いてから答えを書いています。',
     'セットID: ' + printId,
     '次の問題それぞれについて、子どもの最終的な答えを読み取り、採点してください。',

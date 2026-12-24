@@ -21,7 +21,7 @@ function reflectRun() {
   const current = activeMemos_();
 
   // 説明の仕方の順番は、数字だけで決める（AIの判断を通さない）
-  PropertiesService.getScriptProperties().setProperty('styleRank', JSON.stringify(stats.styleRank));
+  childProps_().setProperty('styleRank', JSON.stringify(stats.styleRank));
 
   if (stats.total < REFLECT.MIN_LOGS) {
     appendByHeader_(sheet_(REFLECT.SHEET_REPORT), { 週: week, 日付: today_(), 数字のまとめ: statText, AIの振り返り: '答えが' + stats.total + '問と少ないので、今週は教え方メモを変えませんでした。' });
@@ -29,7 +29,7 @@ function reflectRun() {
   }
 
   const prompt = [
-    'あなたは、小学5年生（土佐塾中学校を目指して家庭学習中）の教え方を毎週見直す先生です。',
+    'あなたは、' + kidLabel_() + '（土佐塾中学校を目指して家庭学習中）の教え方を毎週見直す先生です。',
     '直近4週間の記録の数字と、いまの「教え方メモ」を見て、来週からのメモを書き直してください。',
     '',
     '■ 数字',
@@ -60,7 +60,7 @@ function reflectRun() {
   appendRowsByHeader_(sh, memos.map(m => ({ 週: week, 教科: m.subject, メモ: m.text, 根拠: m.evidence || '', 状態: '有効' })));
   appendByHeader_(sheet_(REFLECT.SHEET_REPORT), { 週: week, 日付: today_(), 数字のまとめ: statText, AIの振り返り: out.summary || '' });
 
-  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '【家庭学習】今週の振り返りと、来週からの教え方', [
+  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), mailTag_() + '今週の振り返りと、来週からの教え方', [
     out.summary || '',
     '',
     '■ 来週からの教え方メモ（教科書・問題・解説を作るときに毎回使います）',

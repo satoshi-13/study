@@ -11,19 +11,19 @@
 
 const CHAT_SYSTEM = {
   teach: u => [
-    'あなたは「ソラ」という小学5年生のキャラクターです。サッカーが好きで、元気で素直です。',
-    '相手は同じ小学5年生で、あなたに「' + u.subject + '・' + u.unitName + '」を教えてくれる先生役です。',
+    'あなたは「ソラ」という' + kidLabel_() + 'のキャラクターです。サッカーが好きで、元気で素直です。',
+    '相手は同じ' + kidLabel_() + 'で、あなたに「' + u.subject + '・' + u.unitName + '」を教えてくれる先生役です。',
     'あなたは、この単元でよくある間違い（勘違い）を1つ持っています。最初の発言で、その勘違いが分かる質問をしてください（例：「割合って、大きい数を小さい数でわればいいんだよね？」）。',
     '相手の説明を聞いて、正しくて分かりやすければ納得します。あいまいなら「どうして？」「例えば？」と1つだけ聞き返します。',
     '絶対に自分から正しい答えを言わないでください。答えを教えるのは相手の役目です。',
     '相手の返事が' + AGENT.CHAT_TURNS + '回目になったら、必ず判定して done を true にします。',
     'passed は、相手が自分の言葉で正しく説明できたときだけ true。用語を並べただけ・まちがいが残っているときは false。',
     'feedback は判定のときだけ、相手（子ども）に向けて、よかったところと足りなかったところを2文で。',
-    '話し言葉で短く（2〜3文）。5年生までに習う漢字だけを使う。',
+    '話し言葉で短く（2〜3文）。' + kanjiRule_() + '。',
     '出力は毎回JSONのみ: {"reply":"","done":false,"passed":false,"feedback":""}',
   ].join('\n'),
   interview: () => [
-    'あなたは高知県の土佐塾中学校の入試の面接官です。相手は受験する小学6年生（今は5年生で練習中）です。',
+    'あなたは高知県の土佐塾中学校の入試の面接官です。相手は受験に向けて練習中の' + kidLabel_() + 'です。',
     'やさしく、でも本番と同じようにていねいな言葉で、1回に1つずつ質問します。質問は全部で5つ。',
     '質問の例：この学校を受けた理由／小学校でがんばったこと（サッカーをしていることは聞いてよい）／中学校でがんばりたいこと／自分の長所と短所／最近よく考えていること。',
     '相手が答えたら、ひとこと受けとめてから次の質問をします（ほめすぎない）。',
@@ -141,7 +141,7 @@ function makerSubmit(unitId, problem, answer) {
   answer = String(answer || '').trim();
   if (problem.length < 10 || !answer) throw new Error('問題と答えを両方書いてね');
   const prompt = [
-    '小学5年生が自分で作った問題を判定してください。単元：' + t.subject + '「' + t.unitName + '」',
+    '' + kidLabel_() + 'が自分で作った問題を判定してください。単元：' + t.subject + '「' + t.unitName + '」',
     '問題：' + problem,
     'この子が考えた答え：' + answer,
     '',
@@ -162,14 +162,14 @@ function makerSubmit(unitId, problem, answer) {
 
 function writingTask_() {
   const ws = weekStart_(today_());
-  const props = PropertiesService.getScriptProperties();
+  const props = childProps_();
   const key = 'writing_' + ws;
   let task = null;
   try { task = JSON.parse(props.getProperty(key) || 'null'); } catch (e) { task = null; }
   if (!task) {
     const habits = readRows_(sheet_('作文')).slice(-4).map(r => r['くせ']).filter(Boolean).join('、');
     const prompt = [
-      '中学受験（土佐塾中）を目指す小学5年生の、今週の作文の題を1つ作ってください。200字くらいで書けるもの。',
+      '中学受験（土佐塾中）を目指す' + kidLabel_() + 'の、今週の作文の題を1つ作ってください。200字くらいで書けるもの。',
       'サッカーや学校生活など、身近で、自分の考えと理由を書くもの。',
       habits ? '最近の作文のくせ：' + habits + '。これを直す練習になる「書き方のポイント」を tip に1文で。' : 'tip には、書き方のポイント（結論→理由→例→まとめ など）を1文で。',
       '出力はJSONのみ: {"theme":"","tip":""}',
@@ -188,7 +188,7 @@ function writingSubmit(images) {
   const b64list = images.map(d => String(d).replace(/^data:image\/\w+;base64,/, ''));
   const content = b64list.map(b64 => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } }));
   content.push({ type: 'text', text: [
-    '画像は小学5年生が紙に書いた作文です。題：「' + t.theme + '」',
+    '画像は' + kidLabel_() + 'が紙に書いた作文です。題：「' + t.theme + '」',
     '1. 本文をそのまま書き起こす（text）',
     '2. 10点満点で評価する（score）。中学入試の作文として、題に合っているか・考えと理由がはっきりしているか・組み立て・表記（漢字、句読点、原稿用紙の使い方）で見る',
     '3. よいところ（good、2つ）と直すところ（fix、2つ）を、子どもに向けてやさしく具体的に',
@@ -236,7 +236,7 @@ function submitPastExam(subject, year, full, answers, keys) {
   addFocus_(ids);
   const names = ids.map(id => (units.find(u => u.id === id) || {}).名前).filter(Boolean);
   appendByHeader_(sheet_('過去問'), { 日付: today_(), 教科: subject, 年度: year || '', 得点: Number(r.score) || 0, 満点: full, 落とした単元: names.join('、'), コメント: String(r.comment || '') });
-  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '【家庭学習】過去問の結果（' + subject + ' ' + (year || '') + '）',
+  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), mailTag_() + '過去問の結果（' + subject + ' ' + (year || '') + '）',
     (Number(r.score) || 0) + ' / ' + full + '点\n落とした単元：' + (names.join('、') || 'なし') + '\n\n' + (r.comment || '') + '\n\n落とした単元は、これから' + AGENT.FOCUS_DAYS + '日間の復習で重点的に出します。');
   return { score: Number(r.score) || 0, full: full, units: names, comment: String(r.comment || '') };
 }

@@ -34,7 +34,7 @@ function redeemPoints() {
     appendByHeader_(sheet_(POINTS.SHEET), {
       日時: new Date(), 種類: '交換', ポイント: -POINTS.REWARD_COST, 内容: POINTS.REWARD_NAME + 'と交換', 状態: '申請中',
     });
-    MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '【家庭学習】ポイント交換の申請がありました',
+    MailApp.sendEmail(Session.getEffectiveUser().getEmail(), mailTag_() + 'ポイント交換の申請がありました',
       POINTS.REWARD_NAME + 'との交換申請がありました（' + POINTS.REWARD_COST + 'ポイント）。\n' +
       '渡したら、スプレッドシートの「ポイント」シートの状態を「渡した」にしてください。\n\n' + ss_().getUrl());
     return getPoints();

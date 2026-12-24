@@ -1,6 +1,16 @@
 /** シート・日付・理解度の共通処理 */
 
-function ss_() { return SpreadsheetApp.getActive(); }
+/** いまの子どものスプレッドシート（1人目はこのスプレッドシート） */
+function ss_() {
+  const c = child_();
+  if (c.id === CHILDREN[0].id) return SpreadsheetApp.getActive();
+  if (!CHILD_SS_[c.id]) {
+    const id = childSpreadsheetId_(c);
+    if (!id) throw new Error(c.name + 'さんのスプレッドシートがまだありません。メニュー「子どもを追加・番号を設定」を押してください');
+    CHILD_SS_[c.id] = SpreadsheetApp.openById(id);
+  }
+  return CHILD_SS_[c.id];
+}
 function sheet_(name) { return ss_().getSheetByName(name); }
 
 function ensureSheet_(ss, name, headers) {
@@ -23,15 +33,28 @@ function ensureCol_(sh, name) {
   return lastCol + 1;
 }
 
+/**
+ * 読むだけのAPI（ホーム画面など）のあいだは、同じシートを何度も読まないよう1回目の結果を使い回す。
+ * 書きこむAPIでは使わない（READ_MEMO_ は handle_ が決める）。
+ */
+var READ_MEMO_ = null;
+
 function readRows_(sh) {
-  if (!sh || sh.getLastRow() < 2) return [];
-  const v = sh.getDataRange().getValues();
-  const h = v.shift();
-  return v.map(row => {
-    const o = {};
-    h.forEach((k, i) => { o[k] = row[i]; });
-    return o;
-  });
+  if (!sh) return [];
+  const key = READ_MEMO_ ? sh.getName() : '';
+  if (key && READ_MEMO_[key]) return READ_MEMO_[key].slice();
+  let rows = [];
+  if (sh.getLastRow() >= 2) {
+    const v = sh.getDataRange().getValues();
+    const h = v.shift();
+    rows = v.map(row => {
+      const o = {};
+      h.forEach((k, i) => { o[k] = row[i]; });
+      return o;
+    });
+  }
+  if (key) READ_MEMO_[key] = rows;
+  return rows.slice();
 }
 
 function ensureAllSheets_() {
@@ -72,8 +95,9 @@ function ensureAllSheets_() {
 }
 
 function getFolder_() {
-  const it = DriveApp.getFoldersByName(CONFIG.FOLDER_NAME);
-  return it.hasNext() ? it.next() : DriveApp.createFolder(CONFIG.FOLDER_NAME);
+  const name = CONFIG.FOLDER_NAME + (isMainChild_() ? '' : '（' + child_().name + '）');
+  const it = DriveApp.getFoldersByName(name);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(name);
 }
 
 /* ===== 単元・理解度 ===== */

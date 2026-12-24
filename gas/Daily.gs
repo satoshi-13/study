@@ -14,6 +14,7 @@
 function dailyRun(force) {
   const started = Date.now();
   ensureAllSheets_();
+  ensureGradeUnits_(); // 4月に学年が上がったら、新しい学年の単元を足す
   const today = today_();
   const wrongItems = processLogs_();
   catchUpPoints_();
@@ -30,7 +31,7 @@ function dailyRun(force) {
   }
 
   if (mode === 'rest') {
-    MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '【家庭学習】きょうはサッカーの日なのでセットはお休み',
+    MailApp.sendEmail(Session.getEffectiveUser().getEmail(), mailTag_() + 'きょうはサッカーの日なのでセットはお休み',
       'サッカーの予定（試合・遠征）があるので、きょうのセットはお休みにしました。一問一答と50マス計算だけでもできます。\n\n' + praiseLine_() + '\n\n' + ss_().getUrl());
     return { message: 'サッカーの日なのでお休みにしました' };
   }
@@ -58,11 +59,12 @@ function dailyRun(force) {
 
   if (!items.length) {
     const msg = '今日は出す問題がありませんでした（単元一覧と理解度を確認してください）';
-    MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '【家庭学習】今日のセットはありません', msg);
+    MailApp.sendEmail(Session.getEffectiveUser().getEmail(), mailTag_() + '今日のセットはありません', msg);
     return { message: msg };
   }
 
   writeProblems_(printId, items);
+  clearHomeCache_();
   sendSummary_(printId, items, generated);
   return { message: '今日のセット ' + printId + ' を用意しました（' + items.length + '問）' };
 }
@@ -158,7 +160,7 @@ function pickUnits_(today) {
   units.forEach(u => { unitById[String(u['単元ID'])] = u; });
   const st = id => (m.map[id] || {})['状態'] || '未習';
   const grade = u => Number(u['学年']) || 5;
-  const phase1 = today <= S2.PHASE1_END;
+  const phase1 = today <= phase1End_();
   const plan = [];
   const used = {};
   const add = (u, kind, count, extra) => {
@@ -202,27 +204,27 @@ function pickUnits_(today) {
   const isLearnable = u => {
     const id = String(u['単元ID']);
     if (used[id] || startedAdv[id] || st(id) !== '未習' || !prereqOk(u)) return false;
-    return grade(u) <= 5 || !phase1; // 6年は7月から
+    return inPhase1_(grade(u)) || (!phase1 && inPhase2_(grade(u))); // 2つ目の期間の学年は、1つ目の期限のあとから
   };
 
   let newCount = 0;
   if (room > 0) {
     let pool, remaining, daysLeft;
-    if (phase1 || units.some(u => grade(u) <= 5 && isLearnable(u))) {
-      pool = units.filter(u => grade(u) <= 5 && isLearnable(u));
+    if (phase1 || units.some(u => inPhase1_(grade(u)) && isLearnable(u))) {
+      pool = units.filter(u => inPhase1_(grade(u)) && isLearnable(u));
       // 6月末までに全単元を始めるペース（まだ始めていない3〜5年の単元数 ÷ 残りの日数）
-      remaining = units.filter(u => grade(u) <= 5 && st(String(u['単元ID'])) === '未習').length;
-      daysLeft = Math.max(1, daysBetween_(today, S2.PHASE1_END) + 1);
+      remaining = units.filter(u => inPhase1_(grade(u)) && st(String(u['単元ID'])) === '未習').length;
+      daysLeft = Math.max(1, daysBetween_(today, phase1End_()) + 1);
     } else {
-      pool = units.filter(u => grade(u) >= 6 && isLearnable(u));
-      remaining = units.filter(u => grade(u) >= 6 && st(String(u['単元ID'])) === '未習').length;
-      daysLeft = Math.max(1, daysBetween_(today, S2.PHASE2_END) + 1);
+      pool = units.filter(u => inPhase2_(grade(u)) && isLearnable(u));
+      remaining = units.filter(u => inPhase2_(grade(u)) && st(String(u['単元ID'])) === '未習').length;
+      daysLeft = Math.max(1, daysBetween_(today, phase2End_()) + 1);
     }
     newCount = Math.min(room, S2.NEW_MAX_PER_DAY, pool.length, Math.max(1, Math.ceil(remaining / daysLeft)));
     // 期限に遅れそうなら、サッカーのない週末は1単元多く進める
     const dow = new Date(today + 'T12:00:00').getDay();
     if ((dow === 0 || dow === 6) && paceInfo_().behind) newCount = Math.min(room, S2.NEW_MAX_PER_DAY, pool.length, newCount + 1);
-    const scope = units.filter(u => phase1 || units.some(x => grade(x) <= 5 && isLearnable(x)) ? grade(u) <= 5 : grade(u) >= 6);
+    const scope = units.filter(u => phase1 || units.some(x => inPhase1_(grade(x)) && isLearnable(x)) ? inPhase1_(grade(u)) : inPhase2_(grade(u)));
     balancedPick_(pool, newCount, scope, st).forEach(u => add(u, '新規', S2.NEW_PER_UNIT));
   }
 
@@ -315,11 +317,11 @@ function requestProblems_(plan, model) {
   const myData = plan.some(u => u.subject === '算数') ? myDataLines_() : '';
   const memo = teachingMemo_(plan.map(u => u.subject));
   const prompt = [
-    'あなたは中学受験（高知県・土佐塾中学校）を目指す小学5年生の家庭教師です。次の単元ごとに、指定の数の問題を作ってください。',
+    'あなたは中学受験（高知県・土佐塾中学校）を目指す' + kidLabel_() + 'の家庭教師です。次の単元ごとに、指定の数の問題を作ってください。',
     JSON.stringify(spec),
     '',
     'ルール:',
-    '- 種類が「新規」の単元には intro に、その単元の考え方を小5向けに3〜5文で書く（サッカーの例が自然なら使う）',
+    '- 種類が「新規」の単元には intro に、その単元の考え方を' + kidLabel_() + '向けに3〜5文で書く（サッカーの例が自然なら使う）',
     '- 「前回まちがえた問題」があれば、同じ考え方の類題を1問入れる（数字や場面は変える）',
     '- 図や写真がないと解けない問題は作らない',
     '- 国語の読解の単元は、200〜300字のオリジナルの文章を問題文の中に入れ、その文章についての問いにする',
@@ -408,12 +410,12 @@ function makeExplanations_(wrongItems, today) {
     const rank = {};
     subs.forEach(x => { rank[x] = styleRank_(x); });
     const prompt = [
-      '小学5年生が間違えた問題の解説を書いてください。子どもが自分で読んで分かるように書きます。',
+      '' + kidLabel_() + 'が間違えた問題の解説を書いてください。子どもが自分で読んで分かるように書きます。',
       JSON.stringify(spec),
       '',
       'ルール:',
       '- どこでつまずいたかを先に一言で伝え、正しい考え方を順番に書く。最後に答えを書く',
-      '- 200字程度。やさしい言葉で、5年生までに習う漢字だけを使う',
+      '- 200字程度。やさしい言葉で、' + kanjiRule_() + '',
       '- 「連続で間違えた回数」が2以上なら、「これまでの説明の仕方」と違う説明の仕方にする',
       '- style は「順番に分けて」「身近な例で」「図をイメージして」「言葉の意味から」のどれか',
       '- 初めて間違えた問題は、その教科の「効きやすい説明の順番」の先頭の仕方を優先する: ' + JSON.stringify(rank),
@@ -464,7 +466,7 @@ function sendSummary_(printId, items, generated) {
     if (n) lines.push('・' + k + '：' + n + '問');
   });
   generated.filter(g => g.kind === '新規').forEach(g => lines.push('　新しい単元：' + g.subject + '「' + g.unitName + '」'));
-  lines.push('', '■ 3〜5年の進み具合（' + S2.PHASE1_END + 'まで あと' + p.daysLeft + '日）');
+  lines.push('', '■ ' + phaseLabel_(0) + 'の進み具合（' + phase1End_() + 'まで あと' + p.daysLeft + '日）');
   lines.push('定着 ' + p.done + '（うち完全理解 ' + p.mastered + '）／学習中 ' + p.learning + '／これから ' + p.todo + '（全' + p.total + '単元）');
   if (pending) lines.push('', '■ 要確認が ' + pending + ' 問あります。解答ログの「判定」を ○ か × に直してください。');
   lines.push('', ss_().getUrl());
@@ -480,20 +482,21 @@ function sendSummary_(printId, items, generated) {
   const pr = predict_();
   lines.splice(lines.length - 1, 0, '■ いまの予想正答率：' + Math.round(pr.overall * 100) + '%（目安 ' + Math.round(AGENT.TARGET_RATE * 100) + '%）', '');
   if (masu) lines.splice(lines.length - 1, 0, '■ きのうの50マス計算：' + masu, '');
-  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '【家庭学習】今日のセット ' + printId, lines.join('\n'));
+  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), mailTag_() + '今日のセット ' + printId, lines.join('\n'));
 }
 
 /** 3〜5年の進み具合 */
 function progress_() {
   const m = loadMastery_();
-  const g5 = m.list.filter(u => (Number(u['学年']) || 5) <= 5);
+  const g5 = m.list.filter(u => inPhase1_(Number(u['学年']) || 0));
   const done = g5.filter(u => ['定着中', '完全理解'].indexOf(u['状態']) >= 0).length;
   const learning = g5.filter(u => u['状態'] === '学習中').length;
   return {
     total: g5.length, done: done, learning: learning,
     todo: g5.length - done - learning,
-    phase1End: S2.PHASE1_END,
+    phase1End: phase1End_(),
+    label: phaseLabel_(0),
     mastered: g5.filter(u => u['状態'] === '完全理解').length,
-    daysLeft: Math.max(0, daysBetween_(today_(), S2.PHASE1_END)),
+    daysLeft: Math.max(0, daysBetween_(today_(), phase1End_())),
   };
 }
