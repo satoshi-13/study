@@ -43,7 +43,13 @@ function handle_(req) {
       home: () => getHome(),
       sets: () => getSets(),
       set: () => getSet(req.printId),
-      submit: () => submitAnswer(req.printId, req.images, req.choices, req.timing),
+      submit: () => {
+        const r = submitAnswer(req.printId, req.images, req.choices, req.timing);
+        // 間違えた問題の解説を、うしろで先に作っておく（「解説を見る」をすぐ開けるように）
+        const wrong = (r.items || []).filter(x => x.judge === '×').map(x => String(x.id));
+        if (wrong.length) { try { queueJob_('explain', child_().id, wrong.join(',')); } catch (e) { console.error('解説の予約: ' + e); } }
+        return r;
+      },
       extra: () => extraSet(),
       explain: () => explainProblem(req.problemId),
       history: () => getHistory(),

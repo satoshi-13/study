@@ -54,16 +54,25 @@ function makeExtraSet_() {
 
 /** 間違えた問題の解説（一度作ったものは保存して使い回す） */
 function explainProblem(problemId) {
-  const p = readRows_(sheet_(CONFIG.SHEET_PROBLEMS)).find(r => String(r['問題ID']) === String(problemId));
-  if (!p) throw new Error('問題が見つかりません');
-  const logs = readRows_(sheet_(CONFIG.SHEET_LOG)).filter(r => String(r['問題ID']) === String(problemId));
-  const last = logs[logs.length - 1] || {};
-  const w = {
-    problemId: String(problemId), unitId: String(p['単元ID']), unitName: p['単元名'], subject: p['教科'],
-    text: p['問題文'], answer: String(p['正答']), format: p['答えの形式'],
-    childAnswer: last['読み取った答え'] || '', errorType: last['間違いの種類'] || '', comment: last['AIコメント'] || '',
-  };
-  const out = makeExplanations_([w], today_());
+  const out = explainProblems_([String(problemId)]);
   if (!out.length) throw new Error('解説を作れませんでした。もう一度おしてみてね');
-  return { text: out[0].explanation, answer: w.answer };
+  return { text: out[0].explanation, answer: out[0].answer };
+}
+
+/** 間違えた問題の解説をまとめて作る（作ってあるものはそのまま返す。出したあと、うしろでも呼ぶ） */
+function explainProblems_(ids) {
+  const probs = {};
+  readRows_(sheet_(CONFIG.SHEET_PROBLEMS)).forEach(r => { if (ids.indexOf(String(r['問題ID'])) >= 0) probs[String(r['問題ID'])] = r; });
+  const last = {};
+  readRows_(sheet_(CONFIG.SHEET_LOG)).forEach(r => { if (ids.indexOf(String(r['問題ID'])) >= 0) last[String(r['問題ID'])] = r; });
+  const ws = ids.filter(id => probs[id]).map(id => {
+    const p = probs[id], l = last[id] || {};
+    return {
+      problemId: id, unitId: String(p['単元ID']), unitName: p['単元名'], subject: p['教科'],
+      text: p['問題文'], answer: String(p['正答']), format: p['答えの形式'],
+      childAnswer: l['読み取った答え'] || '', errorType: l['間違いの種類'] || '', comment: l['AIコメント'] || '',
+    };
+  });
+  if (!ws.length) return [];
+  return makeExplanations_(ws, today_()); // 返す1つ1つに answer も入っている
 }

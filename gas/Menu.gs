@@ -13,6 +13,8 @@ function onOpen() {
     .addSeparator()
     .addItem('今週の振り返りを今すぐ作る（教え方メモ）', 'menuReflectNow')
     .addItem('教え方メモを先週に戻す', 'menuRevertMemo')
+    .addSeparator()
+    .addItem('最初からやり直す（教材の作り直し・勉強のリセット）', 'menuReset')
     .addToUi();
 }
 
@@ -153,6 +155,11 @@ function runQueuedJobs() {
       const r = createTextbook_({ unitId: job.arg, unitName: u['単元名'], subject: u['教科'], memo: u['メモ'] || '' });
       MailApp.sendEmail(me, mailTag_() + '教科書ができました', '「' + u['単元名'] + '」の教科書を作りました。アプリの「教科書」で見られます。' +
         (r.dropped ? '\n検算が合わなかった例題を' + r.dropped + '問はずしています。' : ''));
+    } else if (job.job === 'explain') {
+      explainProblems_(job.arg.split(',').filter(Boolean)); // できた解説は「解説の記録」に入り、アプリですぐ開ける
+    } else if (job.job === 'reset') {
+      const msg = resetChild_(job.arg);
+      MailApp.sendEmail(me, mailTag_() + 'やり直しの準備ができました', msg);
     } else if (job.job === 'reflect') {
       const r = reflectRun(); // 変えたときは振り返りのメールが届く
       if (!r.changed) MailApp.sendEmail(me, mailTag_() + '振り返り', r.message);
