@@ -772,10 +772,11 @@
         m.appendChild(el('div', 'sub', s.submitted ? s.count + '問中 ' + s.correct + '問 せいかい' : s.count + '問'));
         t.appendChild(m);
         t.appendChild(el('div', 'chk', s.submitted ? '✔' : '›'));
-        t.onclick = () => openSet(s.id);
+        t.onclick = () => (s.submitted ? openReview(s.id) : openSet(s.id));
         list.appendChild(t);
       });
       list.appendChild(btn('btn more', '🔥 もっと解く（新しいセットを作る）', makeExtra));
+      loadHistory(list);
     } catch (e) {
       list.innerHTML = '';
       list.appendChild(errEl(e));
@@ -845,7 +846,7 @@
     }
 
     if (set.submitted) {
-      box.appendChild(el('div', 'card', 'このセットはもう出してあるよ。'));
+      openReview(set.id);
       return;
     }
     const writes = set.problems.filter(p => p.format !== '選択');
@@ -977,31 +978,7 @@
 
     r.items.forEach(it => {
       const p = set.problems.find(x => x.no === Number(it.no)) || {};
-      const row = el('div', 'res');
-      row.appendChild(el('div', 'j ' + (it.judge === '○' ? 'ok' : it.judge === '×' ? 'ng' : 'ck'), it.judge === '要確認' ? '？' : it.judge));
-      const b = el('div', 'body');
-      const tt = el('div', 't', '問' + it.no + '　' + (p.text || '').slice(0, 60) + ((p.text || '').length > 60 ? '…' : ''));
-      if (it.cheat) tt.appendChild(el('span', 'cheat', it.cheat));
-      b.appendChild(tt);
-      if (it.judge === '×') {
-        b.appendChild(el('div', 'a', 'あなた：' + (it.yours || '（なし）') + '　答え：' + it.answer));
-        const eb = btn('small-btn', '解説を見る', async () => {
-          eb.disabled = true; eb.textContent = '解説を作っているよ…';
-          try {
-            const x = await api('explain', { problemId: it.id });
-            const wrap = el('div');
-            wrap.appendChild(el('div', 'ex2', x.text));
-            wrap.appendChild(stuckButton(it.id));
-            eb.replaceWith(wrap);
-          } catch (e) { eb.replaceWith(errEl(e)); }
-        });
-        eb.style.marginTop = '8px';
-        b.appendChild(eb);
-      } else if (it.judge === '要確認') {
-        b.appendChild(el('div', 'a', '字が読めなかったので、おうちの人がかくにんするよ（せいかいならあとでポイントがつくよ）'));
-      }
-      row.appendChild(b);
-      box.appendChild(row);
+      box.appendChild(resultRow(it, p));
     });
 
     box.appendChild(el('div', 'hint', 'まちがえた問題は、あしたのセットで「ときなおし」が出るよ。'));
@@ -1011,6 +988,113 @@
     box.appendChild(back);
     solve.set = null;
     window.scrollTo(0, 0);
+  }
+
+  /** 結果・見直しの1問ぶん（問題文は全部、選択肢つき。まちがいは解説と「まだわからない」） */
+  function resultRow(it, p) {
+    const row = el('div', 'res');
+    row.appendChild(el('div', 'j ' + (it.judge === '○' ? 'ok' : it.judge === '×' ? 'ng' : 'ck'), it.judge === '要確認' ? '？' : (it.judge || '−')));
+    const b = el('div', 'body');
+    const head = el('div', 'unitTag', '問' + it.no + '　' + (p.subject ? p.subject + '・' : '') + (p.unitName || ''));
+    if (it.cheat) head.appendChild(el('span', 'cheat', it.cheat));
+    b.appendChild(head);
+    b.appendChild(el('div', 't', p.text || ''));
+    if (p.choices && p.choices.length) {
+      const ch = el('div', 'rchoices');
+      p.choices.forEach(c => {
+        const mark = c === it.answer ? ' right' : c === it.yours ? ' wrong' : '';
+        ch.appendChild(el('span', 'rc' + mark, c));
+      });
+      b.appendChild(ch);
+    }
+    if (it.judge === '×') {
+      b.appendChild(el('div', 'a', 'あなた：' + (it.yours || '（なし）') + '　答え：' + it.answer));
+      const showEx = text => {
+        const wrap = el('div');
+        wrap.appendChild(el('div', 'ex2', text));
+        wrap.appendChild(stuckButton(it.id));
+        return wrap;
+      };
+      if (it.explanation) {
+        b.appendChild(showEx(it.explanation));
+      } else {
+        const eb = btn('small-btn', '解説を見る', async () => {
+          eb.disabled = true; eb.textContent = '解説を作っているよ…';
+          try {
+            const x = await api('explain', { problemId: it.id });
+            eb.replaceWith(showEx(x.text));
+          } catch (e) { eb.replaceWith(errEl(e)); }
+        });
+        eb.style.marginTop = '8px';
+        b.appendChild(eb);
+      }
+    } else if (it.judge === '○') {
+      if (p.format !== '選択') b.appendChild(el('div', 'a', '答え：' + it.answer));
+    } else if (it.judge === '要確認') {
+      b.appendChild(el('div', 'a', '字が読めなかったので、おうちの人がかくにんするよ（せいかいならあとでポイントがつくよ）'));
+    }
+    row.appendChild(b);
+    return row;
+  }
+
+  /** 見直し：出したあとのセットを、あとから見る */
+  async function openReview(id, back) {
+    const box = $('solveBody');
+    box.innerHTML = '';
+    box.appendChild(loadingEl());
+    try {
+      const r = await api('review', { printId: id });
+      box.innerHTML = '';
+      const top = btn('back', '◀ もどる', back || showSetList);
+      box.appendChild(top);
+      const sc = el('div', 'score card');
+      sc.appendChild(el('div', 'big', r.kind + '（' + r.date.slice(5).replace('-', '/') + '）'));
+      sc.appendChild(el('div', 'msg', r.total + '問中 ' + r.correct + '問 せいかい'));
+      box.appendChild(sc);
+      r.items.forEach(it => box.appendChild(resultRow(it, it)));
+      box.appendChild(btn('back', '◀ もどる', back || showSetList));
+      window.scrollTo(0, 0);
+    } catch (e) {
+      box.innerHTML = '';
+      box.appendChild(errEl(e));
+      box.appendChild(btn('btn btn-main', 'もどる', back || showSetList));
+    }
+  }
+
+  /** これまでに出したセット（見直し用） */
+  async function loadHistory(list) {
+    list.appendChild(el('h2', 'secTtl', '📋 これまでのセット（見直し）'));
+    const box = el('div');
+    box.appendChild(loadingEl());
+    list.appendChild(box);
+    try {
+      const hs = await api('history');
+      box.innerHTML = '';
+      if (!hs.length) { box.appendChild(el('div', 'card hint', 'まだ出したセットはありません。')); return; }
+      let shown = 0;
+      const draw = () => {
+        hs.slice(shown, shown + 10).forEach(h => {
+          const t = el('div', 'todo hist');
+          t.appendChild(el('div', 'ico', h.correct === h.count ? '🌟' : '📄'));
+          const m = el('div', 'main');
+          m.appendChild(el('div', 'ttl', h.date.slice(5).replace('-', '/') + '　' + h.kind));
+          m.appendChild(el('div', 'sub', h.count + '問中 ' + h.correct + '問 せいかい' + (h.units ? '　' + h.units : '')));
+          t.appendChild(m);
+          t.appendChild(el('div', 'chk', '›'));
+          t.onclick = () => openReview(h.id);
+          box.appendChild(t);
+        });
+        shown += 10;
+        if (shown < hs.length) {
+          const more = btn('small-btn sub', 'もっと前を見る', () => { more.remove(); draw(); });
+          box.appendChild(more);
+        }
+      };
+      draw();
+    } catch (e) {
+      box.innerHTML = '';
+      box.appendChild(errEl(e));
+    }
   }
 
   /* ===== まだわからない（言い換え → 似た問題 → 2回でダメならおうちの人へ） ===== */

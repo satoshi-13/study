@@ -271,3 +271,13 @@ input, select { width:100%; font-size:18px; padding:14px; border-radius:12px; bo
 .whoPick.press, .whoPick:active { border-color:var(--main); background:var(--main-soft); }
 #homeTab { position:relative; }
 .who { position:absolute; right:0; top:-4px; z-index:2; padding:4px 12px !important; font-family:inherit; font-size:15px; font-weight:bold; color:var(--main); background:#fff; border:2px solid var(--main); border-radius:999px; padding:6px 12px; box-shadow:0 2px 8px rgba(0,0,0,.08); }
+
+/* 見直し */
+.res .unitTag { font-size:13px; color:var(--sub); margin-bottom:2px; }
+.res .body .t { white-space:pre-wrap; margin-bottom:6px; }
+.rchoices { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 6px; }
+.rc { font-size:14px; padding:4px 10px; border-radius:8px; border:1px solid var(--line); background:#fafafa; }
+.rc.right { border-color:var(--main); background:var(--main-soft); color:var(--main); font-weight:bold; }
+.rc.wrong { border-color:var(--bad); background:#fdecec; color:var(--bad); text-decoration:line-through; }
+.secTtl { font-size:18px; margin:26px 0 10px; }
+.todo.hist .ttl { font-size:16px; }
