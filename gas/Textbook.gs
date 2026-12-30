@@ -35,6 +35,7 @@ function createTextbook_(unit) {
   const found = findTextbookRow_(unit.unitId);
   if (found) sh.getRange(found, 1, 1, row.length).setValues([row]);
   else sh.appendRow(row);
+  delete TEXTBOOK_DIGEST_[child_().id + ':' + unit.unitId];
   return { dropped: check.failed };
 }
 
@@ -44,6 +45,7 @@ function requestTextbook_(unit) {
   const pre = String(me['前に必要な単元'] || '').split(/[,、\s]+/).filter(Boolean)
     .map(id => (units.find(u => String(u['単元ID']) === id) || {})['単元名']).filter(Boolean);
 
+  const already = problemsForUnit_(unit.unitId);
   const prompt = [
     'あなたは中学受験（高知県・土佐塾中学校）を目指す' + kidLabel_() + 'のための教科書を書く先生です。',
     '次の単元の教科書を1つ書いてください。子どもがiPadで1人で読んで、約10分で理解できる分量にします。',
@@ -66,6 +68,7 @@ function requestTextbook_(unit) {
     '- summary は「これだけ覚えればOK」の3行',
     '- try は自分で解く問題を2問（answer、数値なら check も）',
     '- answer は数値なら数字だけ（単位なし）。単位は unit に書く。format は「数値」「語句」「記述」',
+    already.length ? '- この単元では、次の問題をもう出しています（これから出すこともあります）。教科書を読めば全部解けるように、必要な言葉・知識・考え方・解き方を必ず本文（会話・ポイント・例題）で説明する。ただし問題と答えはそのまま書かない:\n' + already.map(x => '  ・' + x).join('\n') : '',
     teachingMemo_(unit.subject) ? '- この子への教え方メモ（毎週の振り返りで、これまでの結果から決めたもの。守る）:\n' + teachingMemo_(unit.subject) : '',
     '',
     '出力はJSONのみ:',
@@ -150,6 +153,41 @@ function findTextbookRow_(unitId) {
 }
 
 function getTextbookFolder_() {
-  const it = DriveApp.getFoldersByName(S3.FOLDER_NAME);
-  return it.hasNext() ? it.next() : DriveApp.createFolder(S3.FOLDER_NAME);
+  // 子どもごとに別のフォルダ（同じ単元でもファイルを上書きし合わないように）
+  const name = S3.FOLDER_NAME + (isMainChild_() ? '' : '（' + child_().name + '）');
+  const it = DriveApp.getFoldersByName(name);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(name);
+}
+
+/** 問題づくりに渡す「教科書の要点」（教科書があるときだけ。1回の実行の中では覚えておく） */
+var TEXTBOOK_DIGEST_ = {};
+function textbookDigest_(unitId) {
+  const key = child_().id + ':' + unitId;
+  if (key in TEXTBOOK_DIGEST_) return TEXTBOOK_DIGEST_[key];
+  let out = '';
+  try {
+    if (findTextbookRow_(unitId)) {
+      const b = getTextbook(unitId);
+      const parts = [];
+      if (b.goal) parts.push('ねらい：' + b.goal);
+      (b.summary || []).forEach(x => parts.push('まとめ：' + x));
+      (b.sections || []).forEach(sec => {
+        if (sec.type === 'point') parts.push('ポイント：' + sec.text);
+        else if (sec.type === 'example') parts.push('例題：' + sec.problem + ' → ' + (sec.steps || []).join(' / ') + ' → 答え ' + sec.answer + (sec.unit || ''));
+        else if (sec.type === 'talk') parts.push('説明：' + (sec.lines || []).map(l => l.text).join(' '));
+        else if (sec.type === 'figure' && sec.caption) parts.push('図：' + sec.caption);
+      });
+      out = parts.join('\n').slice(0, 1800);
+    }
+  } catch (e) {
+    console.error('教科書の要点: ' + e);
+  }
+  TEXTBOOK_DIGEST_[key] = out;
+  return out;
+}
+
+/** その単元のためにもう作ってある問題（教科書を後から作るとき、これが解けるように書く） */
+function problemsForUnit_(unitId) {
+  return readRows_(sheet_(CONFIG.SHEET_PROBLEMS)).filter(p => String(p['単元ID']) === String(unitId))
+    .slice(-10).map(p => String(p['問題文']).slice(0, 200) + '（答え：' + String(p['正答']) + '）');
 }

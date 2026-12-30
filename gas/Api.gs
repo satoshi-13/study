@@ -23,7 +23,7 @@ function doPost(e) {
 }
 
 /** 読むだけのAPI（シートを書きかえない） */
-const READ_ONLY_ACTIONS = ['ping', 'home', 'sets', 'set', 'points', 'challenge', 'masu', 'textbooks', 'textbook', 'cards'];
+const READ_ONLY_ACTIONS = ['ping', 'home', 'sets', 'set', 'points', 'challenge', 'masu', 'textbooks', 'textbook', 'cards', 'history', 'review'];
 const HOME_CACHE_SEC = 180;
 
 function handle_(req) {
@@ -46,6 +46,8 @@ function handle_(req) {
       submit: () => submitAnswer(req.printId, req.images, req.choices, req.timing),
       extra: () => extraSet(),
       explain: () => explainProblem(req.problemId),
+      history: () => getHistory(),
+      review: () => getReview(req.printId),
       stuckHelp: () => stuckHelp(req.problemId, req.reason),
       stuckAnswer: () => stuckAnswer(req.id, req.answer),
       points: () => getPoints(),

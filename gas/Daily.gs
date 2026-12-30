@@ -321,6 +321,7 @@ function requestProblems_(plan, model) {
     unitId: u.unitId, 教科: u.subject, 学年: u.grade, 単元名: u.unitName, 種類: u.kind, 難しさ: levels[u.kind], 問題数: u.count,
     前回まちがえた問題: u.lastWrong || undefined, メモ: u.memo || undefined,
     注意: u.noChoice ? '最近あてずっぽうの答えがあったので、選択問題は使わず、すべて書く問題（数値・語句・記述）にする' : undefined,
+    教科書: textbookDigest_(u.unitId) || undefined,
   }));
   const myData = plan.some(u => u.subject === '算数') ? myDataLines_() : '';
   const memo = teachingMemo_(plan.map(u => u.subject));
@@ -331,6 +332,9 @@ function requestProblems_(plan, model) {
     'ルール:',
     '- 種類が「新規」の単元には intro に、その単元の考え方を' + kidLabel_() + '向けに3〜5文で書く（サッカーの例が自然なら使う）',
     '- 「前回まちがえた問題」があれば、同じ考え方の類題を1問入れる（数字や場面は変える）',
+    '- 「教科書」がある単元は、子どもが読んだ教科書の中身。教科書に出てきた言葉・考え方・解き方だけで解ける問題にする。',
+    '  教科書に出てこない用語・公式・知識が答えになる問題は作らない（種類が「演習」「模試」でも、教科書の考え方を組み合わせて解けるものにする）',
+    '- 「教科書」がない単元は、その学年の学校の教科書で習う範囲だけにする。習っていない漢字・用語・解き方は使わない',
     '- 図や写真がないと解けない問題は作らない',
     '- 国語の読解の単元は、200〜300字のオリジナルの文章を問題文の中に入れ、その文章についての問いにする',
     '- 国語の漢字の単元は、読み（ひらがなで答える）か書き（「□を漢字で書きなさい」）の問題にする',
