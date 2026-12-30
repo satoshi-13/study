@@ -64,7 +64,8 @@ function resetChild_(mode) {
 
   // 作り直しは、うしろで順番に（今日のセット → 教科書・カード → もう一度教科書・カード）
   queueJob_('daily', child_().id);
-  queueJob_('content', child_().id);
+  // 教科書は1回に1〜2冊しか作れないので、3回続けて作る（残りは毎時の処理で）
+  ['1', '2', '3'].forEach(n => queueJob_('content', child_().id, n));
   done.push('', '今日のセットと教科書を、うしろで作り直しています。できたら別のメールが届きます。');
   return done.join('\n');
 }

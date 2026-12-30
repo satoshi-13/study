@@ -71,7 +71,7 @@ function handle_(req) {
       masu: () => getMasu(),
       masuSave: () => saveMasu(req.round, req.seconds, req.correct),
       textbooks: () => getTextbookList(),
-      textbook: () => getTextbook(req.unitId),
+      textbook: () => getTextbookForApp_(req.unitId),
       cards: () => getDueCards(),
       cardResults: () => saveCardResults(req.results),
     };

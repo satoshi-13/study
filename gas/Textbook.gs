@@ -127,6 +127,27 @@ function getTextbookList() {
   }).sort((a, b) => a.rank - b.rank || a.unitId.localeCompare(b.unitId));
 }
 
+/** 教科書がまだない「始めた単元」（今日のセットに出ている単元が先） */
+function textbookMissingUnits_() {
+  const has = {};
+  readRows_(sheet_(S3.SHEET_TEXTBOOK)).forEach(b => { has[String(b['単元ID'])] = true; });
+  const prefix = 'P-' + today_().replace(/-/g, '');
+  const inToday = readRows_(sheet_(CONFIG.SHEET_PROBLEMS))
+    .filter(r => String(r['プリントID']).indexOf(prefix) === 0).map(r => String(r['単元ID']));
+  const started = loadMastery_().list.filter(u => u['状態'] && u['状態'] !== '未習').map(u => String(u['単元ID']));
+  const ids = inToday.concat(started).filter((x, i, a) => x && a.indexOf(x) === i && !has[x]);
+  return ids;
+}
+
+/** アプリから教科書を開いたとき：まだなければ、うしろで作り始めて知らせる */
+function getTextbookForApp_(unitId) {
+  if (findTextbookRow_(unitId)) return getTextbook(unitId);
+  const u = loadUnits_().find(r => String(r['単元ID']) === String(unitId));
+  if (!u) throw new Error('この単元が見つかりません');
+  queueJob_('textbook', child_().id, String(unitId));
+  throw new Error('「' + u['単元名'] + '」の教科書を、いま作っているよ。5分くらいしたら、もう一度ひらいてね');
+}
+
 function getTextbook(unitId) {
   const r = findTextbookRow_(unitId);
   if (!r) throw new Error('この単元の教科書はまだありません');

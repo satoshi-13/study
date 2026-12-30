@@ -7,6 +7,7 @@
  *  1. 今日始めた新しい単元の教科書
  *  2. 今日始めた新しい単元のカード
  *  3. すでに定着している単元のカード（1日3単元まで）
+ *  4. 教科書がまだない「始めた単元」の教科書（今日のセットに出ている単元から先に。時間のあるだけ）
  */
 
 function contentRun() {
@@ -50,6 +51,13 @@ function contentRun() {
   for (let i = 0; i < todayNew.length; i++) {
     if (timeLeft() < 150000) return done;
     if (ensureTextbook_(info(todayNew[i]))) done.push('教科書:' + todayNew[i]);
+  }
+
+  // 教科書がない単元（やり直しのあとなど）：今日のセットに出ている単元 → ほかの始めた単元 の順に
+  const missing = textbookMissingUnits_();
+  for (let i = 0; i < missing.length; i++) {
+    if (timeLeft() < 150000) break;
+    if (ensureTextbook_(info(missing[i]))) done.push('教科書:' + missing[i]);
   }
 
   let have = unitsWithCards_();
